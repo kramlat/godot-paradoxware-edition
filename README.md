@@ -80,14 +80,13 @@ releases have ours as separate downloads, one for each platform:
 |---|---|---|---|
 | Linux | x86_64, x86_32, arm64, arm32 | yes | x86_64, arm64 |
 | Windows | x86_64, x86_32, arm64 | yes | x86_64, arm64 |
-| macOS | universal | yes | not yet |
-| iOS | arm64 | yes | not yet |
 | Android | arm32, arm64, x86_32, x86_64 | yes | arm64 |
 
 Install the ones you need with **Editor → Manage Export Templates → Install from
 File**. They use the same folder as Godot 4.8's official .NET templates and
 replace the files they share with them. As with official .NET Godot, there is no
-web export.
+web export yet.
+There is no macOS or iOS download yet.
 
 Blood scripts are compiled when you export, and the library is put next to the
 game, so players need no toolchain. Your machine does need the linker and
@@ -95,9 +94,38 @@ libraries for the system you are exporting to: nothing extra for your own, and
 for Windows the Microsoft C++ libraries, which the Blood compiler requires even
 on Linux. A script that does not compile for the target is reported by the export.
 
-[The templates workflow](.github/workflows/templates.yml) can also be run by
-itself, and `packaging/templates/build-templates.sh` builds one platform on your
-own machine.
+Each group has a workflow of its own that can also be run by hand:
+[Linux](.github/workflows/templates-linux.yml),
+[Windows](.github/workflows/templates-windows.yml),
+[Android](.github/workflows/templates-android.yml),
+[Apple](.github/workflows/templates-apple.yml) and
+[web](.github/workflows/templates-web.yml). Releases include the first three.
+`packaging/templates/build-templates.sh` builds one platform on your own machine.
+
+### macOS and iOS: help wanted
+
+If you develop on a Mac, you are welcome to build these templates and share them.
+You need what Godot itself needs to build for
+[macOS](https://docs.godotengine.org/en/stable/engine_details/development/compiling/compiling_for_macos.html)
+or
+[iOS](https://docs.godotengine.org/en/stable/engine_details/development/compiling/compiling_for_ios.html).
+These steps have not yet produced a finished build, so fixes are welcome too.
+
+```sh
+# macOS
+packaging/templates/build-templates.sh macos arm64
+packaging/templates/build-templates.sh macos x86_64
+packaging/templates/build-templates.sh macos universal
+# iOS
+packaging/templates/build-templates.sh ios arm64
+# Pack what was built into .tpz files in packaging/templates/out/packs/
+packaging/templates/pack-templates.sh 4.8.0 packaging/templates/out packaging/templates/out/packs
+```
+
+Attach the `.tpz` files to a release on your fork, then open an issue here with
+the link, the commit you built from and the SHA-256 of each file. Accepted files
+are marked as community builds. Exported games cannot run Blood scripts on macOS
+or iOS yet.
 
 ## Blood scripts
 
@@ -195,7 +223,7 @@ in `.godot/blood/`. Set `BLOOD_MCP=0` to turn it off.
 - Games exported with Godot's official templates run neither Blood nor GDScript++
   (`.gdp`) scripts. Use [ours](#export-templates).
 - Exported games cannot run Blood scripts on 32-bit systems, for which the Blood
-  compiler has no target, or yet on macOS and iOS.
+  compiler has no target.
 - The export templates for systems other than Linux x86_64 are built by the
   workflow and have not been run on real devices.
 

@@ -1,0 +1,53 @@
+name: Windows templates
+
+# Godot's export templates for Windows, with GDScript++ and Blood built in. The
+# Packages workflow runs this for a release; it can also be run by hand.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  JOBS: '4'
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, x86_32, arm64]
+    runs-on: windows-latest
+    steps:
+      # The patches are applied to files as Godot's repository has them.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: pip install scons
+      - name: Build
+        shell: bash
+        run: packaging/templates/build-templates.sh windows ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: templates-windows-${{ matrix.arch }}
+          path: packaging/templates/out/
+          if-no-files-found: error
+
+  pack:
+    name: Pack downloads
+    needs: [windows]
+    # An architecture that failed leaves its own files out, not the whole pack.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pack-templates
+        with:
+          group: windows
+          pattern: 'templates-windows-*'

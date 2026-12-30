@@ -1,0 +1,82 @@
+name: Android templates
+
+# Godot's export templates for Android, with GDScript++ and Blood built in. The
+# Packages workflow runs this for a release; it can also be run by hand.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  JOBS: '4'
+
+jobs:
+  android-parts:
+    name: Android ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm32, arm64, x86_32, x86_64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: pip install scons
+      - name: Build
+        run: packaging/templates/build-templates.sh android ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parts-android-${{ matrix.arch }}
+          path: packaging/templates/parts/
+          if-no-files-found: error
+
+  android:
+    name: Android
+    needs: android-parts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      # Gradle compiles nothing here, but will not start without scons.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: pip install scons
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: parts-android-*
+          path: packaging/templates/parts
+          merge-multiple: true
+      - name: Assemble
+        run: packaging/templates/build-templates.sh android all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: templates-android-all
+          path: packaging/templates/out/
+          if-no-files-found: error
+
+  pack:
+    name: Pack downloads
+    needs: [android]
+    # An architecture that failed leaves its own files out, not the whole pack.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pack-templates
+        with:
+          group: android
+          pattern: 'templates-android-*'

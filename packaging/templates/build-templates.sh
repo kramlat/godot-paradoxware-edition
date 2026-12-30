@@ -7,6 +7,7 @@
 #   build-templates.sh ios     arm64
 #   build-templates.sh macos   x86_64|arm64     then  macos universal
 #   build-templates.sh android arm32|arm64|x86_32|x86_64   then  android all
+#   build-templates.sh web     threads|nothreads|dlink|dlink_nothreads
 #
 # macOS and Android are too long for one CI job, so each architecture is built
 # into packaging/templates/parts/ and the second command puts them together.
@@ -47,6 +48,21 @@ sdk() { # <option> <install script>
 	fi
 }
 
+# MoltenVK is Vulkan for Apple systems. Godot's installer takes the newest Vulkan
+# SDK, where the library was not found; MoltenVK's own release, pinned here, has
+# every slice in one place. Prints the option that points the build at it.
+moltenvk() {
+	version=v1.4.2
+	sum=562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276
+	dir=$root/engine/bin/build_deps/moltenvk
+	mkdir -p "$dir" &&
+		curl -fsSL -o "$dir/MoltenVK-all.tar" \
+			"https://github.com/KhronosGroup/MoltenVK/releases/download/$version/MoltenVK-all.tar" &&
+		echo "$sum  $dir/MoltenVK-all.tar" | shasum -a 256 -c - >&2 &&
+		tar -xf "$dir/MoltenVK-all.tar" -C "$dir" &&
+		echo "vulkan_sdk_path=$dir/MoltenVK/MoltenVK/static/MoltenVK.xcframework"
+}
+
 case $platform-$arch in
 linux-*)
 	mkdir -p "$out"
@@ -75,8 +91,9 @@ windows-*)
 ios-arm64)
 	mkdir -p "$out"
 	option=$(sdk accesskit install_accesskit.py)
-	build ios arm64 debug "$option"
-	build ios arm64 release "$option" generate_bundle=yes
+	mvk=$(moltenvk)
+	build ios arm64 debug "$option" "$mvk"
+	build ios arm64 release "$option" "$mvk" generate_bundle=yes
 	cp bin/godot_ios*.zip "$out/ios.zip"
 	;;
 macos-universal)
@@ -94,8 +111,8 @@ macos-universal)
 	;;
 macos-*)
 	mkdir -p "$parts/$platform-$arch"
-	sh misc/scripts/install_vulkan_sdk_macos.sh
-	options="$(sdk accesskit install_accesskit.py) $(sdk angle install_angle.py)"
+	mvk=$(moltenvk)
+	options="$mvk $(sdk accesskit install_accesskit.py) $(sdk angle install_angle.py)"
 	[ "$arch" != x86_64 ] || options="$options metal=no"
 	for t in debug release; do
 		# shellcheck disable=SC2086
@@ -120,6 +137,25 @@ android-*)
 	done
 	mkdir -p "$parts/$platform-$arch"
 	cp -R platform/android/java/lib/libs/debug platform/android/java/lib/libs/release "$parts/$platform-$arch/"
+	;;
+web-*)
+	mkdir -p "$out"
+	case $arch in
+	threads) options="threads=yes"; suffix= ;;
+	nothreads) options="threads=no"; suffix=_nothreads ;;
+	dlink) options="threads=yes dlink_enabled=yes"; suffix=_dlink ;;
+	dlink_nothreads) options="threads=no dlink_enabled=yes"; suffix=_dlink_nothreads ;;
+	*) echo "Unknown web kind: $arch" >&2; exit 2 ;;
+	esac
+	for t in debug release; do
+		# Godot has no C# on the web.
+		# Only this build's zip may match below.
+		rm -f bin/godot.web.template_"$t".wasm32*.zip
+		# shellcheck disable=SC2086
+		scons platform=web target="template_$t" module_mono_enabled=no \
+			custom_modules="$root/modules" production=yes lto=none -j"${JOBS:-4}" $options
+		cp bin/godot.web.template_"$t".wasm32*.zip "$out/web${suffix}_$t.zip"
+	done
 	;;
 *)
 	echo "Unknown platform: $platform $arch" >&2

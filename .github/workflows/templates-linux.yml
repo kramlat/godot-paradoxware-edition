@@ -1,0 +1,59 @@
+name: Linux templates
+
+# Godot's export templates for Linux, with GDScript++ and Blood built in. The
+# Packages workflow runs this for a release; it can also be run by hand.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  JOBS: '4'
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # An old system to build on, so that exported games run on old ones.
+          - { arch: x86_64, runner: ubuntu-22.04, extra: '' }
+          - { arch: x86_32, runner: ubuntu-22.04, extra: g++-multilib }
+          - { arch: arm64, runner: ubuntu-22.04-arm, extra: '' }
+          - { arch: arm32, runner: ubuntu-22.04, extra: g++-arm-linux-gnueabihf }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Install build requirements
+        run: |
+          pip install scons
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config ${{ matrix.extra }}
+      - name: Build
+        run: packaging/templates/build-templates.sh linux ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: templates-linux-${{ matrix.arch }}
+          path: packaging/templates/out/
+          if-no-files-found: error
+
+  pack:
+    name: Pack downloads
+    needs: [linux]
+    # An architecture that failed leaves its own files out, not the whole pack.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pack-templates
+        with:
+          group: linux
+          pattern: 'templates-linux-*'

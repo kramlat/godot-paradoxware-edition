@@ -1,0 +1,85 @@
+name: Apple templates
+
+# Export templates for macOS and iOS. Not working yet, so releases leave them
+# out and this only runs by hand.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  JOBS: '4'
+
+jobs:
+  ios:
+    name: iOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: pip install scons
+      - name: Build
+        run: packaging/templates/build-templates.sh ios arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: templates-ios-arm64
+          path: packaging/templates/out/
+          if-no-files-found: error
+
+  macos-parts:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: pip install scons
+      - name: Build
+        run: packaging/templates/build-templates.sh macos ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parts-macos-${{ matrix.arch }}
+          path: packaging/templates/parts/
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    needs: macos-parts
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: parts-macos-*
+          path: packaging/templates/parts
+          merge-multiple: true
+      - name: Assemble
+        run: packaging/templates/build-templates.sh macos universal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: templates-macos-universal
+          path: packaging/templates/out/
+          if-no-files-found: error
+
+  pack:
+    name: Pack downloads
+    needs: [ios, macos]
+    # An architecture that failed leaves its own files out, not the whole pack.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pack-templates
+        with:
+          group: apple
+          pattern: 'templates-{macos,ios}-*'

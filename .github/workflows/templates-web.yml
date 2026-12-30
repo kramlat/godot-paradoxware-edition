@@ -1,0 +1,56 @@
+name: Web templates
+
+# Export templates for the web, with GDScript++. There is no C# or Blood in them,
+# and the .NET editor cannot export to the web yet, so releases leave them out
+# and this only runs by hand.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  JOBS: '4'
+  # The version Godot 4.8 builds its own web templates with.
+  EM_VERSION: '6.0.12'
+
+jobs:
+  web:
+    name: Web ${{ matrix.kind }}
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [threads, nothreads, dlink, dlink_nothreads]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: ${{ env.EM_VERSION }}
+          no-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: pip install scons
+      - name: Build
+        run: packaging/templates/build-templates.sh web ${{ matrix.kind }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: templates-web-${{ matrix.kind }}
+          path: packaging/templates/out/
+          if-no-files-found: error
+
+  pack:
+    name: Pack downloads
+    needs: [web]
+    # An architecture that failed leaves its own files out, not the whole pack.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pack-templates
+        with:
+          group: web
+          pattern: 'templates-web-*'

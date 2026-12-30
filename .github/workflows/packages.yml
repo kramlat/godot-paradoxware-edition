@@ -85,21 +85,29 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-  templates:
-    name: Export templates
-    uses: ./.github/workflows/templates.yml
+  templates-linux:
+    name: Linux templates
+    uses: ./.github/workflows/templates-linux.yml
+
+  templates-windows:
+    name: Windows templates
+    uses: ./.github/workflows/templates-windows.yml
+
+  templates-android:
+    name: Android templates
+    uses: ./.github/workflows/templates-android.yml
 
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [deb, rpm, appimage, templates]
+    needs: [deb, rpm, appimage, templates-linux, templates-windows, templates-android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: '{Ubuntu,Debian,Fedora,AppImage,export-templates}'
+          pattern: '{Ubuntu,Debian,Fedora,AppImage,export-templates-*}'
           path: packages
           merge-multiple: true
       - name: Create the release

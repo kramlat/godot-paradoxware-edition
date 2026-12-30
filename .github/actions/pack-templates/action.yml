@@ -1,0 +1,31 @@
+name: Pack export templates
+description: Makes one group's downloads out of what its build jobs uploaded.
+
+inputs:
+  group:
+    description: linux, windows, android, apple or web
+    required: true
+  pattern:
+    description: Names of the artifacts that hold the group's templates
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: ${{ inputs.pattern }}
+        path: built
+        merge-multiple: true
+    - name: Pack
+      shell: bash
+      run: |
+        tools/prepare-engine.sh
+        version=$(sed -n 's/^pkgver=//p' packaging/godot-blood/PKGBUILD)-$(sed -n 's/^pkgrel=//p' packaging/godot-blood/PKGBUILD)
+        packaging/templates/pack-templates.sh "$version" built packs
+    - uses: actions/upload-artifact@v4
+      with:
+        name: export-templates-${{ inputs.group }}
+        path: packs/*.tpz
+        compression-level: 0
+        if-no-files-found: error

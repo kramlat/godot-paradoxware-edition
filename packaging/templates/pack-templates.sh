@@ -12,7 +12,7 @@ mkdir -p "$3"
 out=$(cd "$3" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
-for platform in linux windows macos ios android; do
+for platform in linux windows macos ios android web; do
 	ls "$built/$platform"-* >/dev/null 2>&1 || continue
 	work=$(mktemp -d)
 	mkdir "$work/templates"
