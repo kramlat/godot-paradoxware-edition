@@ -14,7 +14,7 @@ License:        MIT
 URL:            https://github.com/kramlat/godot-paradoxware-edition
 ExclusiveArch:  x86_64
 
-BuildRequires:  git python3 scons pkgconfig gcc-c++ libstdc++-static libatomic-static
+BuildRequires:  git python3 python3-zstandard scons pkgconfig gcc-c++ libstdc++-static libatomic-static
 BuildRequires:  libX11-devel libXcursor-devel libXrandr-devel libXinerama-devel libXi-devel
 BuildRequires:  wayland-devel mesa-libGL-devel mesa-libGLU-devel alsa-lib-devel
 BuildRequires:  pulseaudio-libs-devel libudev-devel dotnet-sdk-10.0

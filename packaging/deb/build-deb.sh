@@ -2,7 +2,7 @@
 # Builds the editor and packs it as a .deb in packaging/deb/out.
 #
 # Build requirements:
-#   build-essential git python3 scons pkg-config libx11-dev libxcursor-dev
+#   build-essential git python3 python3-zstandard scons pkg-config libx11-dev libxcursor-dev
 #   libxinerama-dev libxi-dev libxrandr-dev libwayland-dev libgl1-mesa-dev
 #   libglu1-mesa-dev libasound2-dev libpulse-dev libudev-dev dotnet-sdk-10.0
 # Debian itself does not ship .NET 10; take it from Microsoft's repository:

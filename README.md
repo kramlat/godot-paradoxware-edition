@@ -21,7 +21,7 @@ Early. It runs on Linux (x86_64) and has been built and tested on a Steam Deck.
 
 ## Requirements
 
-- To build: `git`, `python`, `scons`, a C++20 compiler and the usual Godot
+- To build: `git`, `python` with its `zstandard` module, `scons`, a C++20 compiler and the usual Godot
   [build dependencies](https://docs.godotengine.org/en/stable/engine_details/development/compiling/compiling_for_linuxbsd.html).
 - For C#: the .NET SDK. The build downloads [csharp-ls](https://github.com/razzmatazz/csharp-language-server)
   0.28.0 from NuGet to provide completion and errors.
