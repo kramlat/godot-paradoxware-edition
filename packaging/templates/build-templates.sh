@@ -126,7 +126,10 @@ android-all)
 		cp -R "$part"/. platform/android/java/lib/libs/
 	done
 	(cd platform/android/java && ./gradlew generateGodotMonoTemplates)
-	cp bin/android_debug.apk bin/android_release.apk bin/android_source.zip "$out/"
+	# Gradle names the .NET APKs apart; the editor looks for the plain names.
+	cp bin/android_monoDebug.apk "$out/android_debug.apk"
+	cp bin/android_monoRelease.apk "$out/android_release.apk"
+	cp bin/android_source.zip "$out/"
 	;;
 android-*)
 	options="$(sdk accesskit install_accesskit.py) $(sdk swappy install_swappy_android.py)"
