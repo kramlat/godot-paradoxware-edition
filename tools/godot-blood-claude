@@ -1,0 +1,11 @@
+#!/bin/sh
+# Connects Claude Code to the godot-blood editor for the project in this folder.
+set -eu
+dir=.godot/blood
+if [ ! -f "$dir/mcp_token" ] || [ ! -f "$dir/mcp_url" ]; then
+	echo "Open this project in godot-blood once, then run this from its folder." >&2
+	exit 1
+fi
+claude mcp remove --scope local godot >/dev/null 2>&1 || true
+exec claude mcp add --scope local --transport http godot "$(cat "$dir/mcp_url")" \
+	--header "Authorization: Bearer $(cat "$dir/mcp_token")"

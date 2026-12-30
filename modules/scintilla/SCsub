@@ -1,0 +1,26 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_sci = env_modules.Clone()
+# Scintilla and Lexilla need C++20 and report errors with exceptions; Godot
+# builds with C++17 and without them. The later flag wins.
+env_sci.Append(CXXFLAGS=["-std=gnu++20", "-fexceptions"])
+env_sci.Prepend(
+    CPPPATH=[
+        "thirdparty/scintilla/include",
+        "thirdparty/scintilla/src",
+        "thirdparty/lexilla/include",
+        "thirdparty/lexilla/lexlib",
+    ]
+)
+# Third-party code is built without Godot's warnings.
+env_third = env_sci.Clone()
+env_third.disable_warnings()
+
+env_third.add_source_files(env.modules_sources, "thirdparty/scintilla/src/*.cxx")
+env_third.add_source_files(env.modules_sources, "thirdparty/lexilla/lexlib/*.cxx")
+env_third.add_source_files(env.modules_sources, "thirdparty/lexilla/lexers/*.cxx")
+env_sci.add_source_files(env.modules_sources, "*.cpp")

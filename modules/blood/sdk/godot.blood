@@ -1,0 +1,213 @@
+/// What a Blood script can do in Godot. Every function that reaches the engine
+/// needs `godot.Engine`, so write `needs { godot.Engine }` on your callbacks.
+///
+/// Callbacks (all optional, at top level of a script):
+///   pub fn init() -> State                       per-node state, any name after ->
+///   pub fn ready(node: godot.Node, mut state: State) needs { godot.Engine }
+///   pub fn process(node: godot.Node, mut state: State, delta: f64) needs { godot.Engine }
+///   pub fn physics_process(node: godot.Node, mut state: State, delta: f64) needs { godot.Engine }
+///   pub fn on_<name>(node: godot.Node, mut state: State) needs { godot.Engine }   for signals
+/// Leave out `mut state: State` in a callback that does not use it.
+namespace godot
+
+/// A node (or any engine object) by instance id. A freed node is safe to use:
+/// calls on it do nothing and return defaults.
+@derive(Copy)
+pub struct Node { id: u64 }
+
+@derive(Copy)
+@repr(C)
+pub struct Vector2 { x: f32, y: f32 }
+
+@derive(Copy)
+@repr(C)
+pub struct Vector3 { x: f32, y: f32, z: f32 }
+
+pub extern service Engine {
+    fn set_api(api: u64) = "gdb_set_api"
+    fn print(s: [u8]) = "gdb_print"
+    fn error(s: [u8]) = "gdb_error"
+    fn get_node(id: u64, path: [u8]) -> u64 = "gdb_get_node"
+    fn get_f64(id: u64, name: [u8], mut out: f64) -> bool = "gdb_get_f64"
+    fn set_f64(id: u64, name: [u8], v: f64) -> bool = "gdb_set_f64"
+    fn get_i64(id: u64, name: [u8], mut out: i64) -> bool = "gdb_get_i64"
+    fn set_i64(id: u64, name: [u8], v: i64) -> bool = "gdb_set_i64"
+    fn get_bool(id: u64, name: [u8], mut out: bool) -> bool = "gdb_get_bool"
+    fn set_bool(id: u64, name: [u8], v: bool) -> bool = "gdb_set_bool"
+    fn get_vec2(id: u64, name: [u8], mut out: godot.Vector2) -> bool = "gdb_get_vec2"
+    fn set_vec2(id: u64, name: [u8], v: godot.Vector2) -> bool = "gdb_set_vec2"
+    fn get_vec3(id: u64, name: [u8], mut out: godot.Vector3) -> bool = "gdb_get_vec3"
+    fn set_vec3(id: u64, name: [u8], v: godot.Vector3) -> bool = "gdb_set_vec3"
+    fn get_text(id: u64, name: [u8]) -> u64 = "gdb_get_text"
+    fn get_str(id: u64, name: [u8]) -> u64 = "gdb_get_str"
+    fn call(id: u64, method: [u8], args: [u8]) -> u64 = "gdb_call"
+    fn take_text(mut out: [u8]) = "gdb_take_text"
+    fn set_text(id: u64, name: [u8], v: [u8]) -> bool = "gdb_set_text"
+    fn set_str(id: u64, name: [u8], v: [u8]) -> bool = "gdb_set_str"
+    fn call_node(id: u64, method: [u8], other: u64) -> bool = "gdb_call_node"
+    fn action_pressed(name: [u8]) -> bool = "gdb_action_pressed"
+    fn action_just_pressed(name: [u8]) -> bool = "gdb_action_just_pressed"
+    fn action_strength(name: [u8]) -> f64 = "gdb_action_strength"
+}
+
+priv fn bytes(s: str) -> Vec<u8> { std.bytes.of_str(s) }
+
+priv fn taken(len: u64) -> str needs { godot.Engine } {
+    let buf = std.Vec.filled(len, 0u8)
+    godot.Engine.take_text(mut buf)
+    buf.view_of().to_str() ?? ""
+}
+
+/// Writes a line to Godot's output.
+pub fn print(text: str) needs { godot.Engine } {
+    let b = bytes(text)
+    godot.Engine.print(b.view_of())
+}
+
+/// Writes an error to Godot's output and debugger.
+pub fn error(text: str) needs { godot.Engine } {
+    let b = bytes(text)
+    godot.Engine.error(b.view_of())
+}
+
+pub fn Node.get_node(node: godot.Node, path: str) -> Option<godot.Node> needs { godot.Engine } {
+    let p = bytes(path)
+    let id = godot.Engine.get_node(node.id, p.view_of())
+    if id == 0u64 { .None } else { .Some(godot.Node { id: id }) }
+}
+
+pub fn Node.get_f64(node: godot.Node, name: str) -> f64 needs { godot.Engine } {
+    let n = bytes(name)
+    let v = 0.0
+    let _ = godot.Engine.get_f64(node.id, n.view_of(), mut v)
+    v
+}
+
+pub fn Node.set_f64(node: godot.Node, name: str, v: f64) needs { godot.Engine } {
+    let n = bytes(name)
+    let _ = godot.Engine.set_f64(node.id, n.view_of(), v)
+}
+
+pub fn Node.get_i64(node: godot.Node, name: str) -> i64 needs { godot.Engine } {
+    let n = bytes(name)
+    let v = 0i64
+    let _ = godot.Engine.get_i64(node.id, n.view_of(), mut v)
+    v
+}
+
+pub fn Node.set_i64(node: godot.Node, name: str, v: i64) needs { godot.Engine } {
+    let n = bytes(name)
+    let _ = godot.Engine.set_i64(node.id, n.view_of(), v)
+}
+
+pub fn Node.get_bool(node: godot.Node, name: str) -> bool needs { godot.Engine } {
+    let n = bytes(name)
+    let v = false
+    let _ = godot.Engine.get_bool(node.id, n.view_of(), mut v)
+    v
+}
+
+pub fn Node.set_bool(node: godot.Node, name: str, v: bool) needs { godot.Engine } {
+    let n = bytes(name)
+    let _ = godot.Engine.set_bool(node.id, n.view_of(), v)
+}
+
+pub fn Node.get_vec2(node: godot.Node, name: str) -> godot.Vector2 needs { godot.Engine } {
+    let n = bytes(name)
+    let v = godot.Vector2 { x: 0.0, y: 0.0 }
+    let _ = godot.Engine.get_vec2(node.id, n.view_of(), mut v)
+    v
+}
+
+pub fn Node.set_vec2(node: godot.Node, name: str, v: godot.Vector2) needs { godot.Engine } {
+    let n = bytes(name)
+    let _ = godot.Engine.set_vec2(node.id, n.view_of(), v)
+}
+
+pub fn Node.get_vec3(node: godot.Node, name: str) -> godot.Vector3 needs { godot.Engine } {
+    let n = bytes(name)
+    let v = godot.Vector3 { x: 0.0, y: 0.0, z: 0.0 }
+    let _ = godot.Engine.get_vec3(node.id, n.view_of(), mut v)
+    v
+}
+
+pub fn Node.set_vec3(node: godot.Node, name: str, v: godot.Vector3) needs { godot.Engine } {
+    let n = bytes(name)
+    let _ = godot.Engine.set_vec3(node.id, n.view_of(), v)
+}
+
+/// A String or StringName property.
+pub fn Node.get_str(node: godot.Node, name: str) -> str needs { godot.Engine } {
+    let n = bytes(name)
+    let len = godot.Engine.get_str(node.id, n.view_of())
+    taken(len)
+}
+
+pub fn Node.set_str(node: godot.Node, name: str, v: str) needs { godot.Engine } {
+    let n = bytes(name)
+    let t = bytes(v)
+    let _ = godot.Engine.set_str(node.id, n.view_of(), t.view_of())
+}
+
+/// Any property as Godot's text form, e.g. "Color(1, 0, 0, 1)".
+pub fn Node.get_value(node: godot.Node, name: str) -> str needs { godot.Engine } {
+    let n = bytes(name)
+    let len = godot.Engine.get_text(node.id, n.view_of())
+    taken(len)
+}
+
+/// Sets any property from Godot's text form. False if the text does not parse.
+pub fn Node.set_value(node: godot.Node, name: str, value: str) -> bool needs { godot.Engine } {
+    let n = bytes(name)
+    let t = bytes(value)
+    godot.Engine.set_text(node.id, n.view_of(), t.view_of())
+}
+
+/// Calls any method. `args` is a Godot array in text form, e.g. "[1.5, \"jump\"]",
+/// or "" for none. The result is in text form; an object comes back as its id.
+pub fn Node.call(node: godot.Node, method: str, args: str) -> str needs { godot.Engine } {
+    let m = bytes(method)
+    let a = bytes(args)
+    let len = godot.Engine.call(node.id, m.view_of(), a.view_of())
+    taken(len)
+}
+
+/// Calls a method that takes one node, such as add_child or look_at targets.
+pub fn Node.call_node(node: godot.Node, method: str, other: godot.Node) needs { godot.Engine } {
+    let m = bytes(method)
+    let _ = godot.Engine.call_node(node.id, m.view_of(), other.id)
+}
+
+/// Node3D position.
+pub fn Node.position(node: godot.Node) -> godot.Vector3 needs { godot.Engine } {
+    node.get_vec3("position")
+}
+
+pub fn Node.set_position(node: godot.Node, v: godot.Vector3) needs { godot.Engine } {
+    node.set_vec3("position", v)
+}
+
+/// Node2D and Control position.
+pub fn Node.position_2d(node: godot.Node) -> godot.Vector2 needs { godot.Engine } {
+    node.get_vec2("position")
+}
+
+pub fn Node.set_position_2d(node: godot.Node, v: godot.Vector2) needs { godot.Engine } {
+    node.set_vec2("position", v)
+}
+
+/// Input map actions, as set in Project Settings.
+pub fn action_pressed(action: str) -> bool needs { godot.Engine } {
+    let a = bytes(action)
+    godot.Engine.action_pressed(a.view_of())
+}
+
+pub fn action_just_pressed(action: str) -> bool needs { godot.Engine } {
+    let a = bytes(action)
+    godot.Engine.action_just_pressed(a.view_of())
+}
+
+pub fn action_strength(action: str) -> f64 needs { godot.Engine } {
+    let a = bytes(action)
+    godot.Engine.action_strength(a.view_of())
+}

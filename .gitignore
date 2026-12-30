@@ -1,0 +1,13 @@
+engine/
+*.log
+*.pkg
+*.pkg.tar.*
+packaging/*/pkg/
+packaging/*/src/
+packaging/*/out/
+*.deb
+*.rpm
+__pycache__/
+*.pyc
+*.gen.h
+*.o

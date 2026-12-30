@@ -1,0 +1,35 @@
+diff --git a/editor/themes/editor_theme_manager.cpp b/editor/themes/editor_theme_manager.cpp
+index 2145e5b..cf8eaa5 100644
+--- a/editor/themes/editor_theme_manager.cpp
++++ b/editor/themes/editor_theme_manager.cpp
+@@ -358,8 +358,10 @@ EditorThemeManager::ThemeConfiguration EditorThemeManager::_create_theme_config(
+ 				preset_base_color = Color(0.89, 0.86, 0.79);
+ 				preset_contrast = light_contrast;
+ 			} else { // Default
+-				preset_accent_color = Color(0.337, 0.62, 1.0);
+-				preset_base_color = Color(0.161, 0.161, 0.161);
++				// ParadoxWare: the splash screen's navy and cyan.
++				preset_accent_color = Color(0.337, 0.753, 0.839);
++				preset_base_color = Color(0.086, 0.243, 0.345);
++				preset_contrast = 0.25;
+ 			}
+ 
+ 			config.accent_color = preset_accent_color;
+diff --git a/main/main_builders.py b/main/main_builders.py
+index 78041ce..3ac480f 100644
+--- a/main/main_builders.py
++++ b/main/main_builders.py
+@@ -7,11 +7,11 @@ def make_splash(target, source, env):
+     buffer = methods.get_buffer(str(source[0]))
+ 
+     with methods.generated_wrapper(str(target[0])) as file:
+-        # Use a neutral gray color to better fit various kinds of projects.
++        # ParadoxWare: the same navy as our splash screen, so it has no frame.
+         file.write(f"""\
+ #include "core/math/color.h"
+ 
+-static const Color boot_splash_bg_color = Color(0.14, 0.14, 0.14);
++static const Color boot_splash_bg_color = Color(0.086, 0.243, 0.345);
+ inline constexpr const unsigned char boot_splash_png[] = {{
+ 	{methods.format_buffer(buffer, 1)}
+ }};

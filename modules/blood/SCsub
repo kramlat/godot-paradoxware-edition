@@ -1,0 +1,30 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+
+def embed_sdk(target, source, env):
+    with open(str(target[0]), "w", encoding="utf-8", newline="\n") as out:
+        out.write("// Generated from modules/blood/sdk. Do not edit.\n#pragma once\n\n")
+        for src in source:
+            name = str(src).replace("\\", "/").split("/")[-1]
+            symbol = "BLOOD_SDK_" + name.upper().replace(".", "_")
+            with open(str(src), "rb") as f:
+                data = f.read()
+            out.write(f"static const unsigned char {symbol}[] = {{")
+            out.write(",".join(str(b) for b in data))
+            out.write(",0};\n")
+
+
+env_blood = env_modules.Clone()
+sdk = env_blood.CommandNoCache(
+    "blood_sdk.gen.h",
+    ["sdk/godot.blood", "sdk/shim.c", "sdk/shim.h"],
+    env.Run(embed_sdk),
+)
+env.Depends("blood_runtime.cpp", sdk)
+
+env_blood.add_source_files(env.modules_sources, "*.cpp")
+env_blood.add_source_files(env.modules_sources, "editor/*.cpp")

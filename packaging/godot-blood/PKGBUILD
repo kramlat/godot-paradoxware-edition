@@ -1,0 +1,24 @@
+# Maintainer: kramlat
+# Builds from the checkout this file sits in, reusing engine/ if already there.
+pkgname=godot-blood
+pkgver=4.8.0
+pkgrel=3
+pkgdesc="Godot 4.8 editor with C#, Blood scripting, a Scintilla code editor and Claude Code support"
+arch=('x86_64')
+url="https://github.com/kramlat/godot-paradoxware-edition"
+license=('MIT')
+depends=('alsa-lib' 'clang' 'dbus' 'dotnet-sdk' 'fontconfig' 'libglvnd' 'libpulse'
+         'libx11' 'libxcursor' 'libxi' 'libxinerama' 'libxrandr' 'systemd-libs'
+         'vulkan-icd-loader')
+makedepends=('git' 'python' 'scons')
+optdepends=('speech-dispatcher: text to speech')
+options=('!debug')
+source=()
+
+build() {
+	"$startdir/../../build.sh"
+}
+
+package() {
+	"$startdir/../install.sh" "$pkgdir"
+}
