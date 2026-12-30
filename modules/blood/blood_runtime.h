@@ -1,5 +1,6 @@
 // Turns the project's .blood files into one shared library with the Blood
 // toolchain, loads it, and offers each script's callbacks as plain C functions.
+// An exported game has no toolchain: it loads the library its export built.
 #pragma once
 
 #include "sdk/shim.h"
@@ -24,6 +25,10 @@ struct BloodScriptInfo {
 	static BloodScriptInfo parse(const String &p_source);
 	const Method *find(const String &p_name) const;
 };
+
+// Written into an exported game: the library's file name, then the scripts in the
+// order the library numbers them.
+#define BLOOD_EXPORT_MANIFEST "res://.godot/blood/export.txt"
 
 class BloodRuntime {
 public:
@@ -57,8 +62,14 @@ public:
 	// Builds (if the sources changed) and loads the library. Errors are printed
 	// once per source state and kept for get_last_output().
 	bool ensure_built(bool p_force = false);
+#ifdef TOOLS_ENABLED
 	// Writes the sources the compiler sees, without building; returns the folder.
 	String write_workspace();
+	static bool has_scripts();
+	// Compiles the project's scripts for an exported game. r_target is one the
+	// Blood compiler knows, such as "linux-x64".
+	Error build_for_export(const String &p_target, bool p_release, String &r_library, Vector<String> &r_scripts, String &r_output);
+#endif
 
 	int get_generation() const { return generation; }
 	String get_last_output() const { return last_output; }

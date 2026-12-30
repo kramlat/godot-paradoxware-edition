@@ -2,10 +2,13 @@
 
 #include "blood_runtime.h"
 #include "blood_script.h"
+#include "core/object/class_db.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/blood_export.h"
 #include "editor/blood_mcp.h"
 #include "editor/claude_chat.h"
-
-#include "core/object/class_db.h"
+#endif
 
 static BloodLanguage *blood_language = nullptr;
 static Ref<ResourceFormatLoaderBlood> blood_loader;
@@ -24,11 +27,14 @@ void initialize_blood_module(ModuleInitializationLevel p_level) {
 		blood_saver.instantiate();
 		ResourceSaver::add_resource_format_saver(blood_saver);
 	}
+#ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		GDREGISTER_INTERNAL_CLASS(BloodMCPPlugin);
 		EditorPlugins::add_by_type<BloodMCPPlugin>();
 		EditorPlugins::add_by_type<ClaudeChatPlugin>();
+		EditorPlugins::add_by_type<BloodExportEditorPlugin>();
 	}
+#endif
 }
 
 void uninitialize_blood_module(ModuleInitializationLevel p_level) {

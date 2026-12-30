@@ -1,0 +1,52 @@
+extends "res://test_case.gd"
+# GDScript++ code added on top of a script written for official Godot, as when an
+# imported project is extended.
+
+const Legacy := preload("res://compat/legacy.gd")
+
+
+class Extended extends Legacy.Reader:
+	@private var secret: uint8 = 255
+
+	@overload func int8(value: String) -> String:
+		return "new " + value
+
+	func peek() -> int:
+		return secret
+
+
+struct Point:
+	var x: int
+
+
+func old_style(thing, amount):
+	# No types: nothing here converts or copies.
+	thing.x += amount
+	return thing
+
+
+func old_typed(value: int) -> int:
+	return value
+
+
+func run() -> bool:
+	var extended := Extended.new()
+	check("old members through a new subclass", extended.read(), [1, 2.5, 3, 1])
+	check("old method still answers its own call", extended.int8(9), 9)
+	check("new signature beside it", extended.int8("s"), "new s")
+	check("old code calling the old method", extended.uint16(), 5)
+	check("new private member", extended.peek(), 255)
+	var untyped: Variant = extended
+	check("old-style call on the new class", untyped.int8(2), 2)
+
+	var point := Point.new(1)
+	var same = old_style(point, 4)
+	check("a struct in untyped code is shared", point.x, 5)
+	check("and compares by value", same == Point.new(5), true)
+	var list := [point]
+	check("Array.has() still compares identity", [list.has(point), list.has(Point.new(5))], [true, false])
+
+	var small: uint8 = 200
+	check("a sized value is an int to old code", old_typed(small), 200)
+	check("its type", typeof(small), TYPE_INT)
+	return true

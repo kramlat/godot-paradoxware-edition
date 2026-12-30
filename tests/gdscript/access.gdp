@@ -1,0 +1,121 @@
+extends "res://test_case.gd"
+
+class Account:
+	@private var balance := 10
+	@protected var owner_name := "ada"
+	@public var id := 7
+	@private const LIMIT = 100
+	@protected static var opened := 2
+	@private signal changed
+	@private enum State { OPEN, CLOSED }
+
+	@private func audit() -> int:
+		return balance
+
+	@protected func describe() -> String:
+		return owner_name
+
+	func total() -> int:
+		return audit() + self.balance + LIMIT + State.CLOSED
+
+	func matches(other: Account) -> bool:
+		return other.balance == balance
+
+	func inside_lambda() -> int:
+		var read := func() -> int: return balance
+		return read.call()
+
+	class Clerk:
+		func peek(account: Account) -> int:
+			return account.balance
+
+
+class Savings extends Account:
+	func greet() -> String:
+		return describe() + " " + owner_name + " " + str(opened)
+
+	func other(account: Savings) -> String:
+		return account.owner_name
+
+
+class Single:
+	static var instance: Single
+
+	@private func _init() -> void:
+		pass
+
+	static func get_instance() -> Single:
+		if instance == null:
+			instance = Single.new()
+		return instance
+
+
+const ACCOUNT := """
+class Account:
+	@private var balance := 10
+	@protected var owner_name := "ada"
+	@private const LIMIT = 100
+	@private signal changed
+	@private func audit() -> int:
+		return 1
+	@protected func describe() -> String:
+		return ""
+	@private class Ledger:
+		pass
+	@private enum State { OPEN }
+
+	@private func _init() -> void:
+		pass
+
+	static func make() -> Account:
+		return Account.new()
+"""
+
+
+func outside(body: String) -> bool:
+	return rejected(ACCOUNT + "\nfunc f() -> void:\n\tvar a := Account.make()\n\t" + body + "\n")
+
+
+func inside_subclass(body: String) -> bool:
+	return rejected(ACCOUNT + "\nclass Sub extends Account:\n\tfunc f() -> void:\n\t\t" + body + "\n")
+
+
+func run() -> bool:
+	var account := Account.new()
+	check("own private members", account.total(), 121)
+	check("private member of another instance of the class", account.matches(Account.new()), true)
+	check("private member from a lambda", account.inside_lambda(), 10)
+	check("private member from an inner class", Account.Clerk.new().peek(account), 10)
+	check("public member", account.id, 7)
+	check("protected members from a subclass", Savings.new().greet(), "ada ada 2")
+	check("protected member of another subclass instance", Savings.new().other(Savings.new()), "ada")
+	check("private constructor through its own class", Single.get_instance() != null, true)
+	check("untyped access is not checked", make_untyped().balance, 10)
+
+	check("the source for the negative tests compiles", outside("pass"), false)
+	check("private variable from outside", outside("print(a.balance)"), true)
+	check("write to private variable", outside("a.balance = 1"), true)
+	check("protected variable from outside", outside("print(a.owner_name)"), true)
+	check("private constant from outside", outside("print(Account.LIMIT)"), true)
+	check("private method from outside", outside("a.audit()"), true)
+	check("private method as a callable", outside("print(a.audit)"), true)
+	check("protected method from outside", outside("a.describe()"), true)
+	check("private signal from outside", outside("a.changed.emit()"), true)
+	check("private inner class from outside", outside("Account.Ledger.new()"), true)
+	check("private inner class as a type", outside("var l: Account.Ledger"), true)
+	check("private enum from outside", outside("print(Account.State.OPEN)"), true)
+	check("private constructor from outside", outside("Account.new()"), true)
+
+	check("protected from subclass compiles", inside_subclass("print(owner_name, describe())"), false)
+	check("private variable from subclass", inside_subclass("print(balance)"), true)
+	check("private variable through self", inside_subclass("print(self.balance)"), true)
+	check("private method from subclass", inside_subclass("audit()"), true)
+	check("private method through super", inside_subclass("super.audit()"), true)
+
+	check("two access annotations", rejected("@private @public var x := 1"), true)
+	check("access annotation on a local", rejected("func f():\n\t@private var x := 1"), true)
+	return true
+
+
+func make_untyped() -> Variant:
+	return Account.new()

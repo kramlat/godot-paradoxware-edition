@@ -7,3 +7,4 @@ Icon=godot-blood
 Terminal=false
 Type=Application
 Categories=Development;IDE;
+StartupWMClass=godot-blood

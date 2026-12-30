@@ -362,7 +362,7 @@ void ScintillaTwin::view_char_added(int p_char) {
 			last--;
 		}
 		const int tail = last >= first ? view->send(SCI_GETCHARAT, last) : 0;
-		if (tail == '{' || tail == '(' || tail == '[' || (tail == ':' && (extension == "gd" || extension == "py" || extension == "yaml" || extension == "yml"))) {
+		if (tail == '{' || tail == '(' || tail == '[' || (tail == ':' && (extension == "gd" || extension == "gdp" || extension == "py" || extension == "yaml" || extension == "yml"))) {
 			indent += view->send(SCI_GETINDENT);
 		}
 		view->send(SCI_SETLINEINDENTATION, line, indent);

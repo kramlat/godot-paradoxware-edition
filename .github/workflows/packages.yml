@@ -64,16 +64,42 @@ jobs:
           path: packaging/rpm/out/x86_64/*.rpm
           if-no-files-found: error
 
+  appimage:
+    name: AppImage
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build requirements
+        run: |
+          packaging/ci/deps-ubuntu.sh
+          apt-get install -y curl file unzip
+      - name: Build the AppImage
+        env:
+          JOBS: '4'
+        run: packaging/appimage/build-appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppImage
+          path: packaging/appimage/out/*.AppImage
+          compression-level: 0
+          if-no-files-found: error
+
+  templates:
+    name: Export templates
+    uses: ./.github/workflows/templates.yml
+
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [deb, rpm]
+    needs: [deb, rpm, appimage, templates]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: '{Ubuntu,Debian,Fedora,AppImage,export-templates}'
           path: packages
           merge-multiple: true
       - name: Create the release

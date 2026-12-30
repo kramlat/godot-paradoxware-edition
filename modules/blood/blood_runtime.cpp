@@ -77,6 +77,7 @@ const BloodScriptInfo::Method *BloodScriptInfo::find(const String &p_name) const
 
 // ---- building ----
 
+#ifdef TOOLS_ENABLED
 static void _collect(const String &p_dir, Vector<String> &r_files) {
 	Ref<DirAccess> da = DirAccess::open(p_dir);
 	if (da.is_null()) {
@@ -205,9 +206,9 @@ String BloodRuntime::write_workspace() {
 	return work;
 }
 
-bool BloodRuntime::ensure_built(bool p_force) {
-	MutexLock lock(mutex);
-
+// Every script with something to call, and a hash of all that goes into the
+// library. False when the project has no .blood files at all.
+static bool _read_scripts(HashMap<String, BloodScriptInfo> &r_infos, Vector<String> &r_order, String &r_hash) {
 	Vector<String> files;
 	_collect("res://", files);
 	files.sort();
@@ -215,20 +216,76 @@ bool BloodRuntime::ensure_built(bool p_force) {
 		return false;
 	}
 
-	HashMap<String, BloodScriptInfo> infos;
-	Vector<String> order; // scripts that have something to call
 	String all = _sdk(BLOOD_SDK_GODOT_BLOOD) + _sdk(BLOOD_SDK_SHIM_C) + _sdk(BLOOD_SDK_SHIM_H);
 	for (const String &path : files) {
 		const String text = FileAccess::get_file_as_string(path);
 		all += path + "\n" + text;
 		const BloodScriptInfo info = BloodScriptInfo::parse(text);
 		if (!info.ns.is_empty() && (!info.methods.is_empty() || !info.state_type.is_empty())) {
-			infos[path] = info;
-			order.push_back(path);
+			r_infos[path] = info;
+			r_order.push_back(path);
 		}
 	}
+	r_hash = all.sha256_text().substr(0, 16);
+	return true;
+}
 
-	const String hash = all.sha256_text().substr(0, 16);
+// Runs the toolchain on the workspace. r_output gets what the compiler said,
+// with the paths turned back into the project's.
+static Error _compile(const String &p_lib, const Vector<String> &p_options, String &r_output) {
+	const String root = ProjectSettings::get_singleton()->globalize_path("res://.godot/blood");
+	const String work = root.path_join("src");
+	DirAccess::make_dir_recursive_absolute(p_lib.get_base_dir());
+
+	// OS::execute has no working directory, so a tiny shell changes into it.
+	// It also collects the output: asking OS::execute for a pipe would send
+	// the arguments through a second shell that expands "$1" and friends.
+	const String log = root.path_join("build.log");
+	List<String> args;
+	args.push_back("-c");
+	args.push_back("cd \"$1\" || exit 1; log=$2; shift 2; exec \"$@\" >\"$log\" 2>&1");
+	args.push_back("sh");
+	args.push_back(work);
+	args.push_back(log);
+	args.push_back(BloodRuntime::find_compiler());
+	args.push_back("build");
+	args.push_back("glue.exports");
+	args.push_back("--emit");
+	args.push_back("cdylib");
+	for (const String &option : p_options) {
+		args.push_back(option);
+	}
+	args.push_back("-o");
+	args.push_back(p_lib);
+
+	int exit_code = -1;
+	const Error err = OS::get_singleton()->execute("/bin/sh", args, nullptr, &exit_code);
+	const String output = FileAccess::get_file_as_string(log);
+	r_output = output.replace("--> game/", "--> res://").replace(" game/", " res://").replace("(game/", "(res://").strip_edges();
+	if (err != OK || exit_code != 0 || !FileAccess::exists(p_lib)) {
+		if (exit_code == 127) {
+			r_output += "\nThe Blood toolchain was not found. Install it from blood-lang.org, or set BLOOD_BIN.";
+		}
+		return FAILED;
+	}
+	return OK;
+}
+
+bool BloodRuntime::has_scripts() {
+	Vector<String> files;
+	_collect("res://", files);
+	return !files.is_empty();
+}
+
+bool BloodRuntime::ensure_built(bool p_force) {
+	MutexLock lock(mutex);
+
+	HashMap<String, BloodScriptInfo> infos;
+	Vector<String> order; // scripts that have something to call
+	String hash;
+	if (!_read_scripts(infos, order, hash)) {
+		return false;
+	}
 	if (!p_force) {
 		if (hash == loaded_hash) {
 			return true;
@@ -239,43 +296,14 @@ bool BloodRuntime::ensure_built(bool p_force) {
 	}
 
 	const String root = ProjectSettings::get_singleton()->globalize_path("res://.godot/blood");
-	const String work = root.path_join("src");
 	const String lib = root.path_join("lib").path_join("scripts_" + hash + ".so");
 
 	if (!FileAccess::exists(lib) || p_force) {
 		(void)write_workspace();
-		_write_if_changed(work.path_join("glue/exports.blood"), _glue(order, infos));
-		DirAccess::make_dir_recursive_absolute(lib.get_base_dir());
-
-		// OS::execute has no working directory, so a tiny shell changes into it.
-		// It also collects the output: asking OS::execute for a pipe would send
-		// the arguments through a second shell that expands "$1" and friends.
-		const String log = root.path_join("build.log");
-		List<String> args;
-		args.push_back("-c");
-		args.push_back("cd \"$1\" || exit 1; log=$2; shift 2; exec \"$@\" >\"$log\" 2>&1");
-		args.push_back("sh");
-		args.push_back(work);
-		args.push_back(log);
-		args.push_back(find_compiler());
-		args.push_back("build");
-		args.push_back("glue.exports");
-		args.push_back("--emit");
-		args.push_back("cdylib");
-		args.push_back("--dev");
-		args.push_back("-o");
-		args.push_back(lib);
-
-		int exit_code = -1;
-		const Error err = OS::get_singleton()->execute("/bin/sh", args, nullptr, &exit_code);
-		const String output = FileAccess::get_file_as_string(log);
-		last_output = output.replace("--> game/", "--> res://").replace(" game/", " res://").replace("(game/", "(res://").strip_edges();
-		if (err != OK || exit_code != 0 || !FileAccess::exists(lib)) {
+		_write_if_changed(root.path_join("src/glue/exports.blood"), _glue(order, infos));
+		if (_compile(lib, { "--dev" }, last_output) != OK) {
 			failed_hash = hash;
 			built_ok = false;
-			if (exit_code == 127) {
-				last_output += "\nThe Blood toolchain was not found. Install it from blood-lang.org, or set BLOOD_BIN.";
-			}
 			ERR_PRINT("Blood build failed:\n" + last_output);
 			return false;
 		}
@@ -292,6 +320,56 @@ bool BloodRuntime::ensure_built(bool p_force) {
 	print_line(vformat("Blood: built %d script(s).", order.size()));
 	return true;
 }
+
+Error BloodRuntime::build_for_export(const String &p_target, bool p_release, String &r_library, Vector<String> &r_scripts, String &r_output) {
+	MutexLock lock(mutex);
+
+	HashMap<String, BloodScriptInfo> infos;
+	String hash;
+	if (!_read_scripts(infos, r_scripts, hash)) {
+		return ERR_FILE_NOT_FOUND;
+	}
+
+	const String prefix = p_target.begins_with("windows") ? "" : "lib";
+	const String suffix = p_target.begins_with("windows") ? ".dll" : (p_target.begins_with("macos") ? ".dylib" : ".so");
+	const String mode = p_release ? "release" : "dev";
+	const String root = ProjectSettings::get_singleton()->globalize_path("res://.godot/blood");
+	r_library = root.path_join("export").path_join(p_target + "-" + mode).path_join(prefix + "blood_scripts_" + hash + suffix);
+
+	(void)write_workspace();
+	_write_if_changed(root.path_join("src/glue/exports.blood"), _glue(r_scripts, infos));
+	return _compile(r_library, { "--" + mode, "--target", p_target }, r_output);
+}
+#else
+bool BloodRuntime::ensure_built(bool p_force) {
+	MutexLock lock(mutex);
+	if (built_ok) {
+		return true;
+	}
+	// One try: nothing can change in an exported game.
+	if (!failed_hash.is_empty() || !FileAccess::exists(BLOOD_EXPORT_MANIFEST)) {
+		return false;
+	}
+	failed_hash = "export";
+
+	Vector<String> lines = FileAccess::get_file_as_string(BLOOD_EXPORT_MANIFEST).split("\n", false);
+	ERR_FAIL_COND_V_MSG(lines.is_empty(), false, "Blood: the export's list of scripts is empty.");
+	const String lib = lines[0];
+	lines.remove_at(0);
+
+	HashMap<String, BloodScriptInfo> infos;
+	for (const String &path : lines) {
+		infos[path] = BloodScriptInfo::parse(FileAccess::get_file_as_string(path));
+	}
+	// A bare file name: the engine looks beside the game, where exports put it.
+	if (load_library(lib, infos, lines) != OK) {
+		return false;
+	}
+	failed_hash = String();
+	built_ok = true;
+	return true;
+}
+#endif
 
 Error BloodRuntime::load_library(const String &p_path, const HashMap<String, BloodScriptInfo> &p_infos, const Vector<String> &p_order) {
 	// Old libraries stay loaded: their runtime may still own threads and memory.

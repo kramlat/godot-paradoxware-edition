@@ -1,7 +1,9 @@
 def can_build(env, platform):
-    # Scripts are compiled with the Blood toolchain at run time, so this is an
-    # editor build feature on Linux for now; export templates come later.
-    return env.editor_build and platform == "linuxbsd"
+    # The editor compiles scripts with the Blood toolchain. Export templates only
+    # load the library that the export compiled. The editor is Linux only.
+    if env.editor_build:
+        return platform == "linuxbsd"
+    return platform in ["linuxbsd", "windows", "macos", "android"]
 
 
 def configure(env):

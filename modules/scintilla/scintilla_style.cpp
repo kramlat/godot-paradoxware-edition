@@ -36,17 +36,23 @@ enum Family {
 	FAMILY_SHELL,
 	FAMILY_PERL,
 	FAMILY_PROPS,
-	FAMILY_OTHER,
+	FAMILY_MARKDOWN,
+	FAMILY_YAML,
+	FAMILY_TOML,
+	FAMILY_LUA,
+	FAMILY_SQL,
+	FAMILY_MARKUP, // XML and HTML
+	FAMILY_DIFF,
 };
 
 static const Lexilla::LexerModule *_lexer_for(const String &p_ext, Family &r_family) {
 	const String e = p_ext.to_lower();
-	r_family = FAMILY_OTHER;
-	if (e == "cs" || e == "c" || e == "h" || e == "cpp" || e == "hpp" || e == "cc" || e == "glsl" || e == "gdshader" || e == "gdshaderinc") {
+	r_family = FAMILY_PLAIN;
+	if (e == "cs" || e == "c" || e == "h" || e == "cpp" || e == "hpp" || e == "cc" || e == "glsl" || e == "gdshader" || e == "gdshaderinc" || e == "js") {
 		r_family = FAMILY_C;
 		return &lmCPP;
 	}
-	if (e == "gd") {
+	if (e == "gd" || e == "gdp") {
 		r_family = FAMILY_GDSCRIPT;
 		return &lmPython;
 	}
@@ -66,7 +72,7 @@ static const Lexilla::LexerModule *_lexer_for(const String &p_ext, Family &r_fam
 		r_family = FAMILY_PERL;
 		return &lmPerl;
 	}
-	if (e == "cfg" || e == "ini" || e == "godot" || e == "tscn" || e == "tres" || e == "import" || e == "gdextension") {
+	if (e == "cfg" || e == "ini" || e == "godot" || e == "tscn" || e == "tres" || e == "import" || e == "gdextension" || e == "conf" || e == "gitignore" || e == "gitattributes" || e == "editorconfig") {
 		r_family = FAMILY_PROPS;
 		return &lmProps;
 	}
@@ -75,24 +81,31 @@ static const Lexilla::LexerModule *_lexer_for(const String &p_ext, Family &r_fam
 		return &lmPython;
 	}
 	if (e == "md") {
+		r_family = FAMILY_MARKDOWN;
 		return &lmMarkdown;
 	}
 	if (e == "yaml" || e == "yml") {
+		r_family = FAMILY_YAML;
 		return &lmYAML;
 	}
 	if (e == "toml") {
+		r_family = FAMILY_TOML;
 		return &lmTOML;
 	}
 	if (e == "lua") {
+		r_family = FAMILY_LUA;
 		return &lmLua;
 	}
 	if (e == "sql") {
+		r_family = FAMILY_SQL;
 		return &lmSQL;
 	}
 	if (e == "xml" || e == "svg" || e == "html" || e == "htm" || e == "csproj") {
+		r_family = FAMILY_MARKUP;
 		return e == "html" || e == "htm" ? &lmHTML : &lmXML;
 	}
 	if (e == "diff" || e == "patch") {
+		r_family = FAMILY_DIFF;
 		return &lmDiff;
 	}
 	r_family = FAMILY_PLAIN;
@@ -153,7 +166,10 @@ void scintilla_set_lexer(ScintillaView *p_view, const String &p_extension) {
 	String plain, flow;
 	switch (family) {
 		case FAMILY_C: {
-			if (p_extension == "cs") {
+			if (p_extension == "js") {
+				_keywords(p_view, 0, "async await class const enum export extends function import let new static super this typeof var void yield true false null undefined instanceof of in");
+				_keywords(p_view, 1, "break case catch continue default do else finally for if return switch throw try while");
+			} else if (p_extension == "cs") {
 				_language_words("C#", plain, flow);
 				_keywords(p_view, 0, plain);
 				_keywords(p_view, 1, flow);
@@ -165,6 +181,10 @@ void scintilla_set_lexer(ScintillaView *p_view, const String &p_extension) {
 		} break;
 		case FAMILY_GDSCRIPT: {
 			_language_words("GDScript", plain, flow);
+			if (p_extension == "gdp") {
+				// GDScript++, only in the places that use them.
+				plain += "struct union operator int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64 ";
+			}
 			_keywords(p_view, 0, plain + flow);
 			_keywords(p_view, 1, _engine_classes());
 		} break;
@@ -176,6 +196,18 @@ void scintilla_set_lexer(ScintillaView *p_view, const String &p_extension) {
 		} break;
 		case FAMILY_SHELL: {
 			_keywords(p_view, 0, "if then else elif fi case esac for select while until do done in function time local export readonly return break continue shift set unset eval exec trap exit cd echo printf read test source");
+		} break;
+		case FAMILY_LUA: {
+			_keywords(p_view, 0, "and break do else elseif end false for function goto if in local nil not or repeat return then true until while");
+		} break;
+		case FAMILY_SQL: {
+			_keywords(p_view, 0, "select from where insert into values update set delete create table drop alter index view join left right inner outer on group by order having limit offset union all distinct as and or not null is in like between primary key foreign references default unique check constraint begin commit rollback");
+		} break;
+		case FAMILY_YAML: {
+			_keywords(p_view, 0, "true false yes no on off null");
+		} break;
+		case FAMILY_TOML: {
+			_keywords(p_view, 0, "true false inf nan");
 		} break;
 		case FAMILY_PERL: {
 			_keywords(p_view, 0, "my our local use require no sub if elsif else unless while until for foreach do last next redo return package die warn print printf say open close chomp chop split join push pop shift unshift grep map sort keys values each exists delete defined ref bless qw q qq qx qr");
@@ -291,8 +323,71 @@ void scintilla_apply_style(ScintillaView *p_view, CodeEdit *p_source, const Stri
 			set({ SCE_PROPS_SECTION }, "keyword_color");
 			set({ SCE_PROPS_KEY }, "member_variable_color");
 			break;
+		case FAMILY_MARKDOWN:
+			set({ SCE_MARKDOWN_HEADER1, SCE_MARKDOWN_HEADER2, SCE_MARKDOWN_HEADER3, SCE_MARKDOWN_HEADER4, SCE_MARKDOWN_HEADER5, SCE_MARKDOWN_HEADER6 }, "keyword_color");
+			set({ SCE_MARKDOWN_STRONG1, SCE_MARKDOWN_STRONG2 }, "user_type_color");
+			set({ SCE_MARKDOWN_EM1, SCE_MARKDOWN_EM2 }, "member_variable_color");
+			set({ SCE_MARKDOWN_ULIST_ITEM, SCE_MARKDOWN_OLIST_ITEM, SCE_MARKDOWN_HRULE }, "control_flow_keyword_color");
+			set({ SCE_MARKDOWN_CODE, SCE_MARKDOWN_CODE2, SCE_MARKDOWN_CODEBK, SCE_MARKDOWN_PRECHAR }, "string_color");
+			set({ SCE_MARKDOWN_LINK }, "function_color");
+			set({ SCE_MARKDOWN_BLOCKQUOTE, SCE_MARKDOWN_STRIKEOUT }, "comment_color");
+			for (int style = SCE_MARKDOWN_HEADER1; style <= SCE_MARKDOWN_HEADER6; style++) {
+				p_view->send(SCI_STYLESETBOLD, style, 1);
+			}
+			p_view->send(SCI_STYLESETBOLD, SCE_MARKDOWN_STRONG1, 1);
+			p_view->send(SCI_STYLESETBOLD, SCE_MARKDOWN_STRONG2, 1);
+			p_view->send(SCI_STYLESETITALIC, SCE_MARKDOWN_EM1, 1);
+			p_view->send(SCI_STYLESETITALIC, SCE_MARKDOWN_EM2, 1);
+			break;
+		case FAMILY_YAML:
+			set({ SCE_YAML_COMMENT }, "comment_color");
+			set({ SCE_YAML_IDENTIFIER }, "member_variable_color");
+			set({ SCE_YAML_KEYWORD }, "keyword_color");
+			set({ SCE_YAML_NUMBER }, "number_color");
+			set({ SCE_YAML_REFERENCE, SCE_YAML_DOCUMENT }, "function_color");
+			set({ SCE_YAML_OPERATOR }, "symbol_color");
+			break;
+		case FAMILY_TOML:
+			set({ SCE_TOML_COMMENT }, "comment_color");
+			set({ SCE_TOML_TABLE }, "keyword_color");
+			set({ SCE_TOML_KEY }, "member_variable_color");
+			set({ SCE_TOML_KEYWORD }, "control_flow_keyword_color");
+			set({ SCE_TOML_NUMBER, SCE_TOML_DATETIME }, "number_color");
+			set({ SCE_TOML_STRING_SQ, SCE_TOML_STRING_DQ, SCE_TOML_TRIPLE_STRING_SQ, SCE_TOML_TRIPLE_STRING_DQ, SCE_TOML_ESCAPECHAR }, "string_color");
+			set({ SCE_TOML_OPERATOR }, "symbol_color");
+			break;
+		case FAMILY_LUA:
+			set({ SCE_LUA_COMMENT, SCE_LUA_COMMENTLINE, SCE_LUA_COMMENTDOC }, "comment_color");
+			set({ SCE_LUA_NUMBER }, "number_color");
+			set({ SCE_LUA_STRING, SCE_LUA_CHARACTER, SCE_LUA_LITERALSTRING }, "string_color");
+			set({ SCE_LUA_WORD }, "keyword_color");
+			set({ SCE_LUA_OPERATOR }, "symbol_color");
+			break;
+		case FAMILY_SQL:
+			set({ SCE_SQL_COMMENT, SCE_SQL_COMMENTLINE, SCE_SQL_COMMENTDOC }, "comment_color");
+			set({ SCE_SQL_NUMBER }, "number_color");
+			set({ SCE_SQL_STRING, SCE_SQL_CHARACTER }, "string_color");
+			set({ SCE_SQL_WORD }, "keyword_color");
+			set({ SCE_SQL_OPERATOR }, "symbol_color");
+			break;
+		case FAMILY_MARKUP:
+			set({ SCE_H_COMMENT }, "comment_color");
+			set({ SCE_H_TAG, SCE_H_TAGEND, SCE_H_TAGUNKNOWN, SCE_H_XMLSTART, SCE_H_XMLEND }, "keyword_color");
+			set({ SCE_H_ATTRIBUTE, SCE_H_ATTRIBUTEUNKNOWN }, "member_variable_color");
+			set({ SCE_H_NUMBER }, "number_color");
+			set({ SCE_H_DOUBLESTRING, SCE_H_SINGLESTRING, SCE_H_CDATA }, "string_color");
+			set({ SCE_H_ENTITY }, "function_color");
+			break;
+		case FAMILY_DIFF:
+			set({ SCE_DIFF_COMMENT }, "comment_color");
+			set({ SCE_DIFF_COMMAND, SCE_DIFF_HEADER }, "keyword_color");
+			set({ SCE_DIFF_POSITION }, "function_color");
+			set({ SCE_DIFF_DELETED }, "brace_mismatch_color");
+			set({ SCE_DIFF_ADDED }, "string_color");
+			set({ SCE_DIFF_CHANGED }, "member_variable_color");
+			break;
 		default: {
-			// Other lexers keep the plain text colour for now.
+			// Plain text.
 		} break;
 	}
 

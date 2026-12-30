@@ -1,0 +1,147 @@
+extends "res://test_case.gd"
+
+class Printer:
+	func show(value: int) -> String:
+		return "int " + str(value)
+
+	func show(value: String) -> String:
+		return "string " + value
+
+	func show(value: float) -> String:
+		return "float " + str(value)
+
+	func show(a: int, b: int) -> String:
+		return "two ints %d %d" % [a, b]
+
+	func show() -> String:
+		return "nothing"
+
+	func kind(node: Node) -> String:
+		return "node"
+
+	func kind(node: Node2D) -> String:
+		return "node2d"
+
+	func count(a: int) -> int:
+		return 1
+
+	func count(a: int, b := 2) -> int:
+		return b
+
+	static func make(value: int) -> String:
+		return "static int"
+
+	static func make(value: String) -> String:
+		return "static string"
+
+	func twice() -> String:
+		return show(1) + ", " + self.show("x")
+
+
+class Point:
+	var x := 0
+	var y := 0
+
+	func _init() -> void:
+		pass
+
+	func _init(both: int) -> void:
+		x = both
+		y = both
+
+	func _init(px: int, py: int) -> void:
+		x = px
+		y = py
+
+	func _init(text: String) -> void:
+		x = text.get_slice(",", 0).to_int()
+		y = text.get_slice(",", 1).to_int()
+
+	func text() -> String:
+		return "%d,%d" % [x, y]
+
+
+class Base:
+	func add(value: int) -> String:
+		return "base int"
+
+	func add(value: String) -> String:
+		return "base string"
+
+	func hello(value: int) -> String:
+		return "hello int"
+
+
+class Derived extends Base:
+	# Overrides one of the inherited signatures.
+	func add(value: int) -> String:
+		return "derived int, was " + super.add(value)
+
+	@overload func add(value: Array) -> String:
+		return "derived array"
+
+	@overload func hello(value: String) -> String:
+		return "hello string"
+
+
+func dynamic(object: Variant, value: Variant) -> String:
+	return object.show(value)
+
+
+func run() -> bool:
+	var printer := Printer.new()
+	check("int", printer.show(5), "int 5")
+	check("string", printer.show("a"), "string a")
+	check("float", printer.show(1.5), "float 1.5")
+	check("two arguments", printer.show(1, 2), "two ints 1 2")
+	check("no arguments", printer.show(), "nothing")
+	check("calls from inside the class", printer.twice(), "int 1, string x")
+
+	check("decided at run time: int", dynamic(printer, 3), "int 3")
+	check("decided at run time: string", dynamic(printer, "b"), "string b")
+	check("decided at run time: float", dynamic(printer, 2.5), "float 2.5")
+	var unknown: Variant = "c"
+	check("untyped argument on a typed object", printer.show(unknown), "string c")
+	check("call() by name", printer.call("show", "d"), "string d")
+	check("callable", Callable(printer, "show").call(7), "int 7")
+	check("method reference", printer.show.call("e"), "string e")
+	check("sized variables are ints", printer.show(uint8(300)), "int 44")
+
+	var plain := Node.new()
+	var flat := Node2D.new()
+	var as_node: Node = flat
+	check("base class object", printer.kind(plain), "node")
+	check("more derived overload wins", printer.kind(flat), "node2d")
+	var hidden: Variant = as_node
+	check("run time sees the real class", printer.kind(hidden), "node2d")
+	plain.free()
+	flat.free()
+
+	check("fewest defaults wins", printer.count(1), 1)
+	check("default used when needed", printer.count(1, 9), 9)
+
+	check("static int", Printer.make(1), "static int")
+	check("static string", Printer.make("s"), "static string")
+
+	check("constructor without arguments", Point.new().text(), "0,0")
+	check("constructor with one int", Point.new(3).text(), "3,3")
+	check("constructor with two", Point.new(3, 4).text(), "3,4")
+	check("constructor with a string", Point.new("5,6").text(), "5,6")
+
+	var derived := Derived.new()
+	check("override of one signature, with super", derived.add(1), "derived int, was base int")
+	check("inherited signature", derived.add("s"), "base string")
+	check("added signature", derived.add([]), "derived array")
+	check("added to a single inherited function", derived.hello("s"), "hello string")
+	check("which keeps working", derived.hello(1), "hello int")
+	var as_base: Base = derived
+	check("virtual through a base reference", as_base.add(1), "derived int, was base int")
+
+	check("same parameters twice is rejected", rejected("func f(a: int): pass\nfunc f(b: int): pass"), true)
+	check("sizes do not tell overloads apart", rejected("func f(a: int8): pass\nfunc f(a: uint8): pass"), true)
+	check("return type does not either", rejected("func f() -> int: return 1\nfunc f() -> String: return ''"), true)
+	check("static and not is rejected", rejected("static func f(a: int): pass\nfunc f(a: String): pass"), true)
+	check("no fitting overload", rejected("func f(a: int): pass\nfunc f(a: String): pass\nfunc g(): f([])"), true)
+	check("subclass signature needs @overload", rejected("class A:\n\tfunc f(a: int): pass\nclass B extends A:\n\tfunc f(a: String): pass"), true)
+	check("variables still cannot repeat", rejected("var f := 1\nfunc f(): pass"), true)
+	return true

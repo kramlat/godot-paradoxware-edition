@@ -1,0 +1,132 @@
+extends "res://test_case.gd"
+
+class Vec:
+	var x: int
+	var y: int
+
+	func _init(px := 0, py := 0) -> void:
+		x = px
+		y = py
+
+	func operator+(other: Vec) -> Vec:
+		return Vec.new(x + other.x, y + other.y)
+
+	func operator-(other: Vec) -> Vec:
+		return Vec.new(x - other.x, y - other.y)
+
+	func operator-() -> Vec:
+		return Vec.new(-x, -y)
+
+	func operator*(factor: int) -> Vec:
+		return Vec.new(x * factor, y * factor)
+
+	func operator*(other: Vec) -> int:
+		return x * other.x + y * other.y
+
+	func operator/(by: int) -> Vec:
+		return Vec.new(x / by, y / by)
+
+	func operator%(by: int) -> Vec:
+		return Vec.new(x % by, y % by)
+
+	func operator==(other: Vec) -> bool:
+		return other != null and x == other.x and y == other.y
+
+	func operator<(other: Vec) -> bool:
+		return x * x + y * y < other.x * other.x + other.y * other.y
+
+	func operator<=(other: Vec) -> bool:
+		return not other < self
+
+	func text() -> String:
+		return "%d,%d" % [x, y]
+
+
+class Bits:
+	var value: uint8
+
+	func _init(start := 0) -> void:
+		value = start
+
+	func operator&(mask: int) -> Bits:
+		return Bits.new(value & mask)
+
+	func operator|(mask: int) -> Bits:
+		return Bits.new(value | mask)
+
+	func operator^(mask: int) -> Bits:
+		return Bits.new(value ^ mask)
+
+	func operator<<(by: int) -> Bits:
+		return Bits.new(value << by)
+
+	func operator>>(by: int) -> Bits:
+		return Bits.new(value >> by)
+
+	func operator~() -> Bits:
+		return Bits.new(~value)
+
+	func operator**(power: int) -> Bits:
+		return Bits.new(int(pow(value, power)))
+
+
+func run() -> bool:
+	var a := Vec.new(1, 2)
+	var b := Vec.new(3, 4)
+	check("+", (a + b).text(), "4,6")
+	check("-", (b - a).text(), "2,2")
+	check("unary -", (-a).text(), "-1,-2")
+	check("* by a number", (a * 3).text(), "3,6")
+	check("* by a vector (overloaded)", a * b, 11)
+	check("/", (b / 2).text(), "1,2")
+	check("%", (b % 2).text(), "1,0")
+	var sum := a + b
+	sum += a
+	check("+=", sum.text(), "5,8")
+	sum *= 2
+	check("*=", sum.text(), "10,16")
+
+	check("==", a == Vec.new(1, 2), true)
+	check("!= comes from ==", a != Vec.new(1, 2), false)
+	check("!= when different", a != b, true)
+	check("== null", a == null, false)
+	check("!= null", a != null, true)
+	var missing: Vec = null
+	check("null == null", missing == null, true)
+	check("== something else is identity", a == Node, false)
+	check("<", a < b, true)
+	check("> comes from <", b > a, true)
+	check("> false", a > b, false)
+	check("<=", a <= b, true)
+	check(">= comes from <=", b >= a, true)
+
+	var x: Variant = a
+	var y: Variant = b
+	check("untyped +", (x + y).text(), "4,6")
+	check("untyped ==", x == y, false)
+	check("untyped >", y > x, true)
+	check("untyped unary -", (-x).text(), "-1,-2")
+
+	var bits := Bits.new(0b00001111)
+	check("&", (bits & 3).value, 3)
+	check("|", (bits | 0b10000000).value, 0b10001111)
+	check("^", (bits ^ 0xff).value, 0b11110000)
+	check("<< wraps in a uint8", (bits << 5).value, 0b11100000)
+	check(">>", (bits >> 2).value, 3)
+	check("~", (~bits).value, 0b11110000)
+	check("**", (bits ** 2).value, 225)
+
+	check("a plain function may be called operator", operator(4), 8)
+	var plain := RefCounted.new()
+	check("objects without operators compare by identity", plain == plain, true)
+
+	check("+ with a type it does not take", rejected("class V:\n\tfunc operator+(o: V) -> V: return o\nfunc f(): var x := V.new() + 1"), true)
+	check("operator that was not declared", rejected("class V:\n\tfunc operator+(o: V) -> V: return o\nfunc f(): var x = V.new() * V.new()"), true)
+	check("two parameters", rejected("func operator+(a, b): pass"), true)
+	check("unary that must be binary", rejected("func operator*(): pass"), true)
+	check("static operator", rejected("static func operator+(a): pass"), true)
+	return true
+
+
+func operator(value: int) -> int:
+	return value * 2

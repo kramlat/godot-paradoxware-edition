@@ -1,0 +1,128 @@
+#!/bin/sh
+# Builds the export templates for one platform, with GDScript++ and Blood, into
+# packaging/templates/out/<platform>-<arch>/, named as Godot expects them.
+#
+#   build-templates.sh linux   x86_64|x86_32|arm64|arm32
+#   build-templates.sh windows x86_64|x86_32|arm64
+#   build-templates.sh ios     arm64
+#   build-templates.sh macos   x86_64|arm64     then  macos universal
+#   build-templates.sh android arm32|arm64|x86_32|x86_64   then  android all
+#
+# macOS and Android are too long for one CI job, so each architecture is built
+# into packaging/templates/parts/ and the second command puts them together.
+# Each needs what Godot itself needs to build for that platform.
+set -eu
+platform=$1
+arch=$2
+root=$(cd "$(dirname "$0")/../.." && pwd)
+# SCons is a Windows program there and does not know the shell's /c/ paths.
+! command -v cygpath >/dev/null || root=$(cygpath -m "$root")
+out=$root/packaging/templates/out/$platform-$arch
+parts=$root/packaging/templates/parts
+
+"$root/tools/prepare-engine.sh"
+cd "$root/engine"
+export BUILD_NAME=blood
+python=python3
+$python -c '' 2>/dev/null || python=python
+
+# build <platform> <arch> <debug|release> [more options]
+build() {
+	p=$1
+	a=$2
+	t=$3
+	shift 3
+	scons platform="$p" arch="$a" target="template_$t" module_mono_enabled=yes \
+		custom_modules="$root/modules" production=yes lto=none -j"${JOBS:-4}" "$@"
+}
+
+# The optional SDKs that Godot's own builds download. Prints the option that
+# uses one, saying no if it could not be fetched.
+sdk() { # <option> <install script>
+	if $python "misc/scripts/$2" >&2; then
+		echo "$1=yes"
+	else
+		echo "Building without $1: $2 failed." >&2
+		echo "$1=no"
+	fi
+}
+
+case $platform-$arch in
+linux-*)
+	mkdir -p "$out"
+	cross=
+	[ "$arch" != arm32 ] || cross="CC=arm-linux-gnueabihf-gcc CXX=arm-linux-gnueabihf-g++"
+	for t in debug release; do
+		# shellcheck disable=SC2086 # the options are separate words
+		build linuxbsd "$arch" "$t" $cross
+		cp "bin/godot.linuxbsd.template_$t.$arch.mono" "$out/linux_$t.$arch"
+	done
+	;;
+windows-*)
+	mkdir -p "$out"
+	options="$(sdk accesskit install_accesskit.py) $(sdk angle install_angle.py) $(sdk d3d12 install_d3d12_sdk_windows.py)"
+	for t in debug release; do
+		# shellcheck disable=SC2086
+		build windows "$arch" "$t" $options
+		for exe in bin/godot.windows.template_"$t"."$arch"*.exe; do
+			case $exe in
+				*console*) cp "$exe" "$out/windows_${t}_${arch}_console.exe" ;;
+				*) cp "$exe" "$out/windows_${t}_${arch}.exe" ;;
+			esac
+		done
+	done
+	;;
+ios-arm64)
+	mkdir -p "$out"
+	option=$(sdk accesskit install_accesskit.py)
+	build ios arm64 debug "$option"
+	build ios arm64 release "$option" generate_bundle=yes
+	cp bin/godot_ios*.zip "$out/ios.zip"
+	;;
+macos-universal)
+	mkdir -p "$out"
+	app=bin/macos_template.app
+	rm -rf "$app"
+	cp -R misc/dist/macos_template.app "$app"
+	mkdir -p "$app/Contents/MacOS"
+	for t in debug release; do
+		lipo -create "$parts"/macos-x86_64/godot."$t" "$parts"/macos-arm64/godot."$t" \
+			-output "$app/Contents/MacOS/godot_macos_$t.universal"
+		chmod +x "$app/Contents/MacOS/godot_macos_$t.universal"
+	done
+	(cd bin && zip -q -r "$out/macos.zip" macos_template.app)
+	;;
+macos-*)
+	mkdir -p "$parts/$platform-$arch"
+	sh misc/scripts/install_vulkan_sdk_macos.sh
+	options="$(sdk accesskit install_accesskit.py) $(sdk angle install_angle.py)"
+	[ "$arch" != x86_64 ] || options="$options metal=no"
+	for t in debug release; do
+		# shellcheck disable=SC2086
+		build macos "$arch" "$t" $options
+		cp "bin/godot.macos.template_$t.$arch.mono" "$parts/$platform-$arch/godot.$t"
+	done
+	;;
+android-all)
+	mkdir -p "$out"
+	for part in "$parts"/android-*; do
+		cp -R "$part"/. platform/android/java/lib/libs/
+	done
+	(cd platform/android/java && ./gradlew generateGodotMonoTemplates)
+	cp bin/android_debug.apk bin/android_release.apk bin/android_source.zip "$out/"
+	;;
+android-*)
+	options="$(sdk accesskit install_accesskit.py) $(sdk swappy install_swappy_android.py)"
+	rm -rf platform/android/java/lib/libs/debug platform/android/java/lib/libs/release
+	for t in debug release; do
+		# shellcheck disable=SC2086
+		build android "$arch" "$t" $options
+	done
+	mkdir -p "$parts/$platform-$arch"
+	cp -R platform/android/java/lib/libs/debug platform/android/java/lib/libs/release "$parts/$platform-$arch/"
+	;;
+*)
+	echo "Unknown platform: $platform $arch" >&2
+	exit 2
+	;;
+esac

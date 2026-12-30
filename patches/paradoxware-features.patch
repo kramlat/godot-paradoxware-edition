@@ -1,0 +1,3205 @@
+diff --git a/editor/asset_library/editor_asset_installer.cpp b/editor/asset_library/editor_asset_installer.cpp
+index e949a96..24ba3b6 100644
+--- a/editor/asset_library/editor_asset_installer.cpp
++++ b/editor/asset_library/editor_asset_installer.cpp
+@@ -665,6 +665,7 @@ void EditorAssetInstaller::_notification(int p_what) {
+ 				extension_icon_map["gdshader"] = get_editor_theme_icon(SNAME("Shader"));
+ 				extension_icon_map["gdshaderinc"] = get_editor_theme_icon(SNAME("TextFile"));
+ 				extension_icon_map["gd"] = get_editor_theme_icon(SNAME("GDScript"));
++				extension_icon_map["gdp"] = get_editor_theme_icon(SNAME("GDScriptPlus"));
+ 				if (ClassDB::class_exists("CSharpScript")) {
+ 					extension_icon_map["cs"] = get_editor_theme_icon(SNAME("CSharpScript"));
+ 				} else {
+diff --git a/editor/editor_node.cpp b/editor/editor_node.cpp
+index 1b54715..58eeadc 100644
+--- a/editor/editor_node.cpp
++++ b/editor/editor_node.cpp
+@@ -6759,7 +6759,7 @@ void EditorNode::run_editor_script(const Ref<Script> &p_script) {
+ 	if (!p_script->is_tool()) {
+ 		is_runnable = false;
+ 
+-		if (p_script->get_class() == "GDScript") {
++		if (p_script->is_class("GDScript")) {
+ 			EditorToaster::get_singleton()->popup_str(TTR("Cannot run the script because it's not a tool script (add the @tool annotation at the top)."), EditorToaster::SEVERITY_WARNING);
+ 		} else if (p_script->get_class() == "CSharpScript") {
+ 			EditorToaster::get_singleton()->popup_str(TTR("Cannot run the script because it's not a tool script (add the [Tool] attribute above the class definition)."), EditorToaster::SEVERITY_WARNING);
+diff --git a/editor/export/editor_export_platform.cpp b/editor/export/editor_export_platform.cpp
+index 184ff10..f994e6f 100644
+--- a/editor/export/editor_export_platform.cpp
++++ b/editor/export/editor_export_platform.cpp
+@@ -606,6 +606,11 @@ String EditorExportPlatform::find_export_template(const String &p_template_file_
+ 		return template_path;
+ 	}
+ 
++	const String bundled = EditorPaths::get_singleton()->find_bundled_export_template(current_version, p_template_file_name);
++	if (!bundled.is_empty()) {
++		return bundled;
++	}
++
+ 	// Not found.
+ 	if (r_err) {
+ 		*r_err += TTR("No export template found at the expected path:") + "\n" + template_path + "\n";
+@@ -1174,6 +1179,10 @@ Dictionary EditorExportPlatform::get_internal_export_files(const Ref<EditorExpor
+ 				} else {
+ 					String current_version = GODOT_VERSION_FULL_CONFIG;
+ 					String template_path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(current_version);
++					const String found_data = find_export_template(ts_name); // The user's, or the bundled one.
++					if (!found_data.is_empty()) {
++						template_path = found_data.get_base_dir();
++					}
+ 					if (p_debug && p_preset->has("custom_template/debug") && p_preset->get("custom_template/debug") != "") {
+ 						template_path = p_preset->get("custom_template/debug").operator String().get_base_dir();
+ 					} else if (!p_debug && p_preset->has("custom_template/release") && p_preset->get("custom_template/release") != "") {
+diff --git a/editor/export/export_template_manager.cpp b/editor/export/export_template_manager.cpp
+index 0a84d82..c826856 100644
+--- a/editor/export/export_template_manager.cpp
++++ b/editor/export/export_template_manager.cpp
+@@ -642,7 +642,7 @@ void ExportTemplateManager::_update_template_tree() {
+ 	for (const KeyValue<PlatformID, PlatformInfo> &KV : platform_map) {
+ 		for (TemplateID id : KV.value.templates) {
+ 			for (const String &file : template_data[id].file_list) {
+-				if (template_directory->file_exists(file)) {
++				if (template_directory->file_exists(file) || (is_current_version && !EditorPaths::get_singleton()->find_bundled_export_template(selected_version, file).is_empty())) {
+ 					installed_template_files[id].push_back(file);
+ 				}
+ 			}
+@@ -1423,7 +1423,14 @@ String ExportTemplateManager::get_android_source_zip(const Ref<EditorExportPrese
+ 	}
+ 
+ 	const String templates_dir = EditorPaths::get_singleton()->get_export_templates_dir().path_join(GODOT_VERSION_FULL_CONFIG);
+-	return templates_dir.path_join("android_source.zip");
++	const String installed = templates_dir.path_join("android_source.zip");
++	if (!FileAccess::exists(installed)) {
++		const String bundled = EditorPaths::get_singleton()->find_bundled_export_template(GODOT_VERSION_FULL_CONFIG, "android_source.zip");
++		if (!bundled.is_empty()) {
++			return bundled;
++		}
++	}
++	return installed;
+ }
+ 
+ String ExportTemplateManager::get_android_template_identifier(const Ref<EditorExportPreset> &p_preset) {
+diff --git a/editor/file_system/editor_paths.cpp b/editor/file_system/editor_paths.cpp
+index df53838..0e3358a 100644
+--- a/editor/file_system/editor_paths.cpp
++++ b/editor/file_system/editor_paths.cpp
+@@ -77,6 +77,13 @@ String EditorPaths::get_export_templates_dir() const {
+ 	return get_data_dir().path_join(export_templates_folder);
+ }
+ 
++// ParadoxWare: the AppImage carries Godot's export templates next to the editor,
++// in export_templates/<version>. Templates the user installed are looked for first.
++String EditorPaths::find_bundled_export_template(const String &p_version, const String &p_file) const {
++	const String path = OS::get_singleton()->get_executable_path().get_base_dir().path_join("export_templates").path_join(p_version).path_join(p_file);
++	return FileAccess::exists(path) ? path : String();
++}
++
+ String EditorPaths::get_debug_keystore_path() const {
+ #ifdef ANDROID_ENABLED
+ 	return "assets://keystores/debug.keystore";
+diff --git a/editor/file_system/editor_paths.h b/editor/file_system/editor_paths.h
+index b0d38d8..ca8899a 100644
+--- a/editor/file_system/editor_paths.h
++++ b/editor/file_system/editor_paths.h
+@@ -63,6 +63,8 @@ public:
+ 	String get_temp_dir() const;
+ 	String get_project_data_dir() const;
+ 	String get_export_templates_dir() const;
++	// ParadoxWare: a template carried beside the editor, or an empty string.
++	String find_bundled_export_template(const String &p_version, const String &p_file) const;
+ 	String get_debug_keystore_path() const;
+ 	String get_default_java_sdk_path() const;
+ 	String get_default_android_sdk_path() const;
+diff --git a/editor/inspector/editor_preview_plugins.cpp b/editor/inspector/editor_preview_plugins.cpp
+index 1e54f6d..d05fa17 100644
+--- a/editor/inspector/editor_preview_plugins.cpp
++++ b/editor/inspector/editor_preview_plugins.cpp
+@@ -503,7 +503,7 @@ Ref<Texture2D> EditorScriptPreviewPlugin::generate_from_path(const String &p_pat
+ 		return Ref<Texture2D>();
+ 	}
+ 
+-	ScriptLanguage *lang = ScriptServer::get_language_for_extension(p_path.get_extension());
++	ScriptLanguage *lang = ScriptServer::get_language_for_extension(p_path.has_extension("gdp") ? String("gd") : p_path.get_extension());
+ 	return _generate_from_source_code(lang, code, p_size, p_metadata);
+ }
+ 
+diff --git a/editor/script/script_create_dialog.cpp b/editor/script/script_create_dialog.cpp
+index 8555511..d47f814 100644
+--- a/editor/script/script_create_dialog.cpp
++++ b/editor/script/script_create_dialog.cpp
+@@ -154,6 +154,10 @@ void ScriptCreateDialog::_notification(int p_what) {
+ 				}
+ 			}
+ 
++			if (plus_item >= 0) {
++				language_menu->set_item_icon(plus_item, get_editor_theme_icon(SNAME("GDScriptPlus")));
++			}
++
+ 			path_button->set_button_icon(get_editor_theme_icon(SNAME("Folder")));
+ 			parent_browse_button->set_button_icon(get_editor_theme_icon(SNAME("Folder")));
+ 			parent_search_button->set_button_icon(get_editor_theme_icon(SNAME("ClassList")));
+@@ -161,6 +165,19 @@ void ScriptCreateDialog::_notification(int p_what) {
+ 	}
+ }
+ 
++// ParadoxWare: GDScript++ is a language of its own in the menu. It runs on the
++// GDScript engine, so it has no ScriptLanguage behind it.
++ScriptLanguage *ScriptCreateDialog::_get_item_language(int p_item) const {
++	return ScriptServer::get_language(p_item == plus_item && plus_item >= 0 ? default_language : p_item);
++}
++
++String ScriptCreateDialog::_get_item_extension(int p_item) const {
++	if (p_item == plus_item && plus_item >= 0) {
++		return "gdp";
++	}
++	return ScriptServer::get_language(p_item)->get_extension();
++}
++
+ void ScriptCreateDialog::_path_hbox_sorted() {
+ 	if (is_visible()) {
+ 		int filename_start_pos = file_path->get_text().rfind_char('/') + 1;
+@@ -191,7 +208,7 @@ String ScriptCreateDialog::_adjust_file_path(const String &p_base_path) const {
+ 	String base_dir = p_base_path.get_base_dir();
+ 	String file_name = p_base_path.get_file().get_basename();
+ 	file_name = EditorNode::adjust_script_name_casing(file_name, language->preferred_file_name_casing());
+-	String extension = language->get_extension();
++	String extension = _get_item_extension(language_menu->get_selected());
+ 	return base_dir.path_join(file_name + "." + extension);
+ }
+ 
+@@ -284,7 +301,7 @@ String ScriptCreateDialog::_validate_path(const String &p_path, bool p_file_must
+ 	bool found = false;
+ 	bool match = false;
+ 	for (int l = 0; l < language_menu->get_item_count(); l++) {
+-		if (p.has_extension(ScriptServer::get_language(l)->get_extension())) {
++		if (p.has_extension(_get_item_extension(l))) {
+ 			found = true;
+ 			match = l == language_menu->get_selected();
+ 			break;
+@@ -299,7 +316,7 @@ String ScriptCreateDialog::_validate_path(const String &p_path, bool p_file_must
+ 	}
+ 
+ 	// Let ScriptLanguage do custom validation.
+-	return ScriptServer::get_language(language_menu->get_selected())->validate_path(p);
++	return _get_item_language(language_menu->get_selected())->validate_path(p);
+ }
+ 
+ void ScriptCreateDialog::_parent_name_changed(const String &p_parent) {
+@@ -380,7 +397,13 @@ void ScriptCreateDialog::_create_new() {
+ 	}
+ 
+ 	String class_name = file_path->get_text().get_file().get_basename();
+-	scr = ScriptServer::get_language(language_menu->get_selected())->make_template(sinfo.content, class_name, parent_class);
++	scr = _get_item_language(language_menu->get_selected())->make_template(sinfo.content, class_name, parent_class);
++	if (plus_item >= 0 && language_menu->get_selected() == plus_item) {
++		Ref<Script> plus = Object::cast_to<Script>(ClassDB::instantiate("GDScriptPlus"));
++		ERR_FAIL_COND(plus.is_null());
++		plus->set_source_code(scr->get_source_code());
++		scr = plus;
++	}
+ 
+ 	if (is_built_in) {
+ 		scr->set_name(built_in_name->get_text());
+@@ -415,13 +438,14 @@ void ScriptCreateDialog::_load_exist() {
+ }
+ 
+ void ScriptCreateDialog::_language_changed(int l) {
+-	language = ScriptServer::get_language(l);
++	language = _get_item_language(l);
+ 	if (language == nullptr) {
+ 		return;
+ 	}
+ 
+ 	can_inherit_from_file = language->can_inherit_from_file();
+-	supports_built_in = language->supports_builtin_mode();
++	// A built-in script has no file name to say that it is GDScript++.
++	supports_built_in = language->supports_builtin_mode() && !(plus_item >= 0 && l == plus_item);
+ 	if (!supports_built_in) {
+ 		is_built_in = false;
+ 	}
+@@ -469,7 +493,7 @@ void ScriptCreateDialog::_browse_path(bool browse_parent, bool p_save) {
+ 	file_browse->set_customization_flag_enabled(FileDialog::CUSTOMIZATION_OVERWRITE_WARNING, false);
+ 
+ 	file_browse->clear_filters();
+-	file_browse->add_filter("*." + ScriptServer::get_language(language_menu->get_selected())->get_extension());
++	file_browse->add_filter("*." + _get_item_extension(language_menu->get_selected()));
+ 
+ 	file_browse->set_current_path(file_path->get_text());
+ 	file_browse->popup_file_dialog();
+@@ -905,6 +929,10 @@ ScriptCreateDialog::ScriptCreateDialog() {
+ 			default_language = i;
+ 		}
+ 	}
++	if (default_language >= 0) {
++		plus_item = language_menu->get_item_count();
++		language_menu->add_item("GDScript++");
++	}
+ 	if (ScriptServer::get_language_count() == 0) {
+ 		// Edge Case 1: No scripting languages exist at all.
+ 		get_ok_button()->set_disabled(true); // Explicitly disable the confirmation button to prevent downstream crashes.
+diff --git a/editor/script/script_create_dialog.h b/editor/script/script_create_dialog.h
+index 9ce554e..897d717 100644
+--- a/editor/script/script_create_dialog.h
++++ b/editor/script/script_create_dialog.h
+@@ -78,6 +78,9 @@ class ScriptCreateDialog : public ConfirmationDialog {
+ 	bool built_in_enabled = true;
+ 	bool load_enabled = true;
+ 	int default_language;
++	int plus_item = -1; // ParadoxWare: the GDScript++ entry of the language menu.
++	ScriptLanguage *_get_item_language(int p_item) const;
++	String _get_item_extension(int p_item) const;
+ 	bool re_check_path = false;
+ 	bool missing_base_dir = false;
+ 
+diff --git a/editor/script/script_editor_plugin.cpp b/editor/script/script_editor_plugin.cpp
+index 348df2c..4afb93a 100644
+--- a/editor/script/script_editor_plugin.cpp
++++ b/editor/script/script_editor_plugin.cpp
+@@ -4546,7 +4546,7 @@ ScriptEditor::ScriptEditor() {
+ 	script_editor = this;
+ 
+ 	script_container = memnew(DocumentEditorContainer(true, "ScriptEditor", "script_editor_cache.cfg"));
+-	script_container->set_handled_resource_types({ "GDScript", "Script", "JSON" });
++	script_container->set_handled_resource_types({ "GDScript", "GDScriptPlus", "Script", "JSON" });
+ 	add_child(script_container);
+ 	connect("_focused", callable_mp(script_container, &DocumentEditorContainer::focus_active_editor));
+ 
+diff --git a/editor/settings/editor_settings.cpp b/editor/settings/editor_settings.cpp
+index 8c5d97e..156dcf0 100644
+--- a/editor/settings/editor_settings.cpp
++++ b/editor/settings/editor_settings.cpp
+@@ -731,8 +731,9 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
+ 	// FileSystem
+ 	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_RANGE, "docks/filesystem/thumbnail_size", 64, "32,224,16")
+ 	_initial_set("docks/filesystem/always_show_folders", true);
+-	_initial_set("docks/filesystem/textfile_extensions", "txt,md,cfg,ini,log,json,yml,yaml,toml,xml");
+-	_initial_set("docks/filesystem/other_file_extensions", "ico,icns");
++	// ParadoxWare: the code editor handles more than scripts.
++	_initial_set("docks/filesystem/textfile_extensions", "txt,md,cfg,ini,log,json,yml,yaml,toml,xml,sh,bash,py,pl,pm,c,h,cpp,hpp,js,lua,sql,css,html,htm,diff,patch,conf,gitignore,gitattributes,editorconfig");
++	_initial_set("docks/filesystem/other_file_extensions", "ico,icns,ora"); // ParadoxWare: ora is Paint's layered picture.
+ 	_initial_set("docks/filesystem/automatically_open_created_scripts", true);
+ 	_initial_set("docks/filesystem/ask_before_moving_files", true);
+ 
+@@ -836,6 +837,7 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
+ 	PackedStringArray extensions;
+ 	if (ClassDB::class_exists("GDScript")) {
+ 		extensions.push_back("gd");
++		extensions.push_back("gdp");
+ 	}
+ 	if (ClassDB::class_exists("CSharpScript")) {
+ 		extensions.push_back("cs");
+diff --git a/editor/version_control/version_control_editor_plugin.cpp b/editor/version_control/version_control_editor_plugin.cpp
+index 104aa14..1769c93 100644
+--- a/editor/version_control/version_control_editor_plugin.cpp
++++ b/editor/version_control/version_control_editor_plugin.cpp
+@@ -611,7 +611,7 @@ void VersionControlEditorPlugin::_cell_button_pressed(Object *p_item, int p_colu
+ 		file_path = "res://" + file_path;
+ 		if (ResourceLoader::get_resource_type(file_path) == "PackedScene") {
+ 			EditorNode::get_singleton()->open_scene(file_path);
+-		} else if (file_path.ends_with(".gd")) {
++		} else if (file_path.ends_with(".gd") || file_path.ends_with(".gdp")) {
+ 			EditorNode::get_singleton()->load_resource(file_path);
+ 			ScriptEditor::get_singleton()->reload_scripts();
+ 		} else {
+diff --git a/modules/gdscript/config.py b/modules/gdscript/config.py
+index 25278db..03650bb 100644
+--- a/modules/gdscript/config.py
++++ b/modules/gdscript/config.py
+@@ -11,6 +11,7 @@ def get_doc_classes():
+     return [
+         "@GDScript",
+         "GDScript",
++        "GDScriptPlus",
+         "GDScriptLanguageProtocol",
+         "GDScriptSyntaxHighlighter",
+         "GDScriptTextDocument",
+diff --git a/modules/gdscript/doc_classes/@GDScript.xml b/modules/gdscript/doc_classes/@GDScript.xml
+index 5b786a4..90d7891 100644
+--- a/modules/gdscript/doc_classes/@GDScript.xml
++++ b/modules/gdscript/doc_classes/@GDScript.xml
+@@ -277,6 +277,83 @@
+ 				[/codeblock]
+ 			</description>
+ 		</method>
++		<method name="float32">
++			<return type="float" />
++			<param index="0" name="what" type="Variant" />
++			<description>
++				Converts [param what] to a single precision [float]. [code]float32[/code] can also be used as a type: what is stored in a variable, member, parameter or return value of that type is converted the same way.
++			</description>
++		</method>
++		<method name="float64">
++			<return type="float" />
++			<param index="0" name="what" type="Variant" />
++			<description>
++				Converts [param what] to a double precision [float]. [code]float64[/code] can also be used as a type: what is stored in a variable, member, parameter or return value of that type is converted the same way.
++			</description>
++		</method>
++		<method name="int16">
++			<return type="int" />
++			<param index="0" name="what" type="Variant" />
++			<description>
++				Converts [param what] to a signed 16-bit integer, wrapping as in C. [code]int16[/code] can also be used as a type: what is stored in a variable, member, parameter or return value of that type is converted the same way.
++			</description>
++		</method>
++		<method name="int32">
++			<return type="int" />
++			<param index="0" name="what" type="Variant" />
++			<description>
++				Converts [param what] to a signed 32-bit integer, wrapping as in C. [code]int32[/code] can also be used as a type: what is stored in a variable, member, parameter or return value of that type is converted the same way.
++			</description>
++		</method>
++		<method name="int64">
++			<return type="int" />
++			<param index="0" name="what" type="Variant" />
++			<description>
++				Converts [param what] to a signed 64-bit integer, the same range as [int]. [code]int64[/code] can also be used as a type: what is stored in a variable, member, parameter or return value of that type is converted the same way.
++			</description>
++		</method>
++		<method name="int8">
++			<return type="int" />
++			<param index="0" name="what" type="Variant" />
++			<description>
++				Converts [param what] to a signed 8-bit integer, wrapping as in C: [code]int8(200)[/code] is [code]-56[/code]. [code]int8[/code] can also be used as a type: what is stored in a variable, member, parameter or return value of that type is converted the same way.
++			</description>
++		</method>
++		<method name="struct_copy">
++			<return type="Variant" />
++			<param index="0" name="value" type="Variant" />
++			<description>
++				Returns a copy of a [code]struct[/code] or [code]union[/code], with the structs inside it copied too; any other value is returned as it is. Storing into a variable typed as a struct does this by itself.
++			</description>
++		</method>
++		<method name="uint16">
++			<return type="int" />
++			<param index="0" name="what" type="Variant" />
++			<description>
++				Converts [param what] to an unsigned 16-bit integer, wrapping as in C. [code]uint16[/code] can also be used as a type: what is stored in a variable, member, parameter or return value of that type is converted the same way.
++			</description>
++		</method>
++		<method name="uint32">
++			<return type="int" />
++			<param index="0" name="what" type="Variant" />
++			<description>
++				Converts [param what] to an unsigned 32-bit integer, wrapping as in C. [code]uint32[/code] can also be used as a type: what is stored in a variable, member, parameter or return value of that type is converted the same way.
++			</description>
++		</method>
++		<method name="uint64">
++			<return type="int" />
++			<param index="0" name="what" type="Variant" />
++			<description>
++				Converts [param what] to an unsigned 64-bit integer. All bits are kept, but values from 2^63 up compare and print as negative. [code]uint64[/code] can also be used as a type: what is stored in a variable, member, parameter or return value of that type is converted the same way.
++			</description>
++		</method>
++		<method name="uint8">
++			<return type="int" />
++			<param index="0" name="what" type="Variant" />
++			<description>
++				Converts [param what] to an unsigned 8-bit integer, wrapping as in C: [code]uint8(-1)[/code] is [code]255[/code]. [code]uint8[/code] can also be used as a type: what is stored in a variable, member, parameter or return value of that type is converted the same way.
++			</description>
++		</method>
+ 	</methods>
+ 	<constants>
+ 		<constant name="PI" value="3.14159265358979">
+@@ -784,6 +861,36 @@
+ 				[/codeblock]
+ 			</description>
+ 		</annotation>
++		<annotation name="@overload">
++			<return type="void" />
++			<description>
++				Adds another signature to a function name inherited from a base class, instead of overriding it. Functions declared in the same class may share a name without this annotation, as long as their parameter types differ. Calls run the signature that fits the arguments best.
++			</description>
++		</annotation>
++		<annotation name="@packed">
++			<return type="void" />
++			<description>
++				Gives a [code]struct[/code] a fixed byte layout: its fields follow each other without padding, little-endian. Fields must be number types, unions or other packed structs. Adds [code]to_bytes()[/code], [code]from_bytes(bytes, offset = 0)[/code] and [code]byte_size()[/code].
++			</description>
++		</annotation>
++		<annotation name="@private">
++			<return type="void" />
++			<description>
++				Only code of the class that declares the member can use it, inner classes included. Applies to variables, constants, signals, functions, enums and inner classes. It is checked when scripts are compiled; reflection such as [method Object.get] and access through untyped variables are not restricted.
++			</description>
++		</annotation>
++		<annotation name="@protected">
++			<return type="void" />
++			<description>
++				Only code of the class that declares the member and of its subclasses can use it. Applies to variables, constants, signals, functions, enums and inner classes. It is checked when scripts are compiled; reflection such as [method Object.get] and access through untyped variables are not restricted.
++			</description>
++		</annotation>
++		<annotation name="@public">
++			<return type="void" />
++			<description>
++				Any code can use the member. This is the default. Applies to variables, constants, signals, functions, enums and inner classes. It is checked when scripts are compiled; reflection such as [method Object.get] and access through untyped variables are not restricted.
++			</description>
++		</annotation>
+ 		<annotation name="@rpc">
+ 			<return type="void" />
+ 			<param index="0" name="mode" type="String" default="&quot;authority&quot;" />
+diff --git a/modules/gdscript/doc_classes/GDScriptPlus.xml b/modules/gdscript/doc_classes/GDScriptPlus.xml
+new file mode 100644
+index 0000000..f0d217f
+--- /dev/null
++++ b/modules/gdscript/doc_classes/GDScriptPlus.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="UTF-8" ?>
++<class name="GDScriptPlus" inherits="GDScript" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
++	<brief_description>
++		A script written in GDScript++, stored in a [code].gdp[/code] file.
++	</brief_description>
++	<description>
++		GDScript++ is GDScript with sized and unsigned numbers, [annotation @GDScript.@private] and [annotation @GDScript.@protected] members, function overloading, operator functions, structs and unions. Every GDScript script is also valid GDScript++, and the two kinds of script use each other freely.
++		The additions exist only in [code].gdp[/code] files. A [code].gd[/code] file is read exactly as official Godot reads it.
++	</description>
++	<tutorials>
++	</tutorials>
++</class>
+diff --git a/modules/gdscript/editor/gdscript_highlighter.cpp b/modules/gdscript/editor/gdscript_highlighter.cpp
+index 96d8d8d..23fcd1e 100644
+--- a/modules/gdscript/editor/gdscript_highlighter.cpp
++++ b/modules/gdscript/editor/gdscript_highlighter.cpp
+@@ -30,6 +30,8 @@
+ 
+ #include "gdscript_highlighter.h"
+ 
++#include "modules/gdscript/gdscript_plus.h"
++
+ #include "../gdscript.h"
+ #include "../gdscript_tokenizer.h"
+ 
+@@ -829,6 +831,17 @@ void GDScriptSyntaxHighlighter::_update_cache() {
+ 	}
+ 
+ 	// Highlight `set` and `get` as "keywords" with the function color to avoid conflicts with method calls.
++	// ParadoxWare: the words of GDScript++, in .gdp files.
++	const Ref<Resource> edited = _get_edited_resource();
++	if (edited.is_valid() && GDPlus::is_plus_path(edited->get_path())) {
++		reserved_keywords[SNAME("struct")] = keyword_color;
++		reserved_keywords[SNAME("union")] = keyword_color;
++		reserved_keywords[SNAME("operator")] = keyword_color;
++		for (int kind = GDScriptSized::I8; kind <= GDScriptSized::F64; kind++) {
++			class_names[GDScriptSized::name(GDScriptSized::Kind(kind))] = basetype_color;
++		}
++	}
++
+ 	reserved_keywords[SNAME("set")] = function_color;
+ 	reserved_keywords[SNAME("get")] = function_color;
+ 
+diff --git a/modules/gdscript/editor/gdscript_translation_parser_plugin.cpp b/modules/gdscript/editor/gdscript_translation_parser_plugin.cpp
+index f191354..0128e3e 100644
+--- a/modules/gdscript/editor/gdscript_translation_parser_plugin.cpp
++++ b/modules/gdscript/editor/gdscript_translation_parser_plugin.cpp
+@@ -38,6 +38,7 @@
+ 
+ void GDScriptEditorTranslationParserPlugin::get_recognized_extensions(List<String> *r_extensions) const {
+ 	r_extensions->push_back(GDScriptLanguage::get_singleton()->get_extension());
++	r_extensions->push_back("gdp");
+ }
+ 
+ Error GDScriptEditorTranslationParserPlugin::parse_file(const String &p_path, Vector<Vector<String>> *r_translations) {
+diff --git a/modules/gdscript/gdscript.cpp b/modules/gdscript/gdscript.cpp
+index 053127a..e37b17d 100644
+--- a/modules/gdscript/gdscript.cpp
++++ b/modules/gdscript/gdscript.cpp
+@@ -30,9 +30,14 @@
+ 
+ #include "gdscript.h"
+ 
++#include "gdscript_plus.h"
++
+ #include "gdscript_analyzer.h"
+ #include "gdscript_cache.h"
+ #include "gdscript_compiler.h"
++#include "gdscript_operators.h"
++
++#include "core/io/marshalls.h"
+ #include "gdscript_helper.h"
+ #include "gdscript_linter.h"
+ #include "gdscript_parser.h"
+@@ -128,6 +133,284 @@ Variant GDScriptNativeClass::callp(const StringName &p_method, const Variant **p
+ 	return Variant();
+ }
+ 
++GDScriptFunction *GDScript::find_method(const GDScript *p_from, const StringName &p_name, const Variant **p_args, int p_argcount) {
++	GDScriptFunction *first = nullptr;
++	for (const GDScript *script = p_from; script; script = script->base.ptr()) {
++		if (unlikely(!script->valid)) {
++			continue;
++		}
++		HashMap<StringName, GDScriptFunction *>::ConstIterator E = script->member_functions.find(p_name);
++		if (!E) {
++			continue;
++		}
++		if (likely(!E->value->overloaded)) {
++			// An ordinary method. Below an @overload it only answers if it fits.
++			return !first || E->value->match_score(p_args, p_argcount) >= 0 ? E->value : first;
++		}
++		GDScriptFunction *picked = E->value->pick_overload(p_args, p_argcount);
++		if (picked) {
++			return picked;
++		}
++		if (!first) {
++			first = E->value; // Nothing fits anywhere: let this one report why.
++		}
++	}
++	return first;
++}
++
++GDScriptInstance *GDScriptInstance::value_instance(const Variant &p_value) {
++	if (p_value.get_type() != Variant::OBJECT) {
++		return nullptr;
++	}
++	Object *object = p_value.get_validated_object();
++	ScriptInstance *script_instance = object ? object->get_script_instance() : nullptr;
++	if (script_instance == nullptr || script_instance->get_language() != GDScriptLanguage::get_singleton()) {
++		return nullptr;
++	}
++	GDScriptInstance *instance = static_cast<GDScriptInstance *>(script_instance);
++	return instance->script->value_kind != GDScript::VALUE_NONE ? instance : nullptr;
++}
++
++SafeFlag GDScript::operators_in_use;
++
++Variant GDScript::copy_value(const Variant &p_value) {
++	const GDScriptInstance *source = GDScriptInstance::value_instance(p_value);
++	if (source == nullptr) {
++		return p_value;
++	}
++	Ref<RefCounted> owner;
++	owner.instantiate();
++	Callable::CallError error;
++	GDScriptInstance *copy = source->script->_create_instance(nullptr, -1, owner.ptr(), error);
++	ERR_FAIL_NULL_V(copy, Variant());
++	for (uint32_t i = 0; i < source->members.size() && i < copy->members.size(); i++) {
++		copy->members[i] = copy_value(source->members[i]);
++	}
++	copy->layout_bytes = source->layout_bytes;
++	copy->bind_fields();
++	return owner;
++}
++
++// Two structs are equal when their fields are.
++bool GDScriptInstance::values_equal(const Variant &p_a, const Variant &p_b) {
++	const GDScriptInstance *a = value_instance(p_a);
++	const GDScriptInstance *b = value_instance(p_b);
++	if (a == nullptr || b == nullptr || a->script != b->script) {
++		return p_a == p_b;
++	}
++	if (a->script->value_kind == GDScript::VALUE_UNION) {
++		for (uint32_t i = 0; i < a->layout_bytes.size(); i++) {
++			if (a->layout_bytes[i] != b->layout_bytes[i]) {
++				return false;
++			}
++		}
++		return true;
++	}
++	for (const GDScript::Field &field : a->script->fields) {
++		if (!values_equal(a->members[field.index], b->members[field.index])) {
++			return false;
++		}
++	}
++	return true;
++}
++
++void GDScriptInstance::bind_fields() {
++	if (!script->has_layout) {
++		return;
++	}
++	if (script->value_kind == GDScript::VALUE_UNION && int(layout_bytes.size()) != script->byte_size) {
++		layout_bytes.resize(script->byte_size);
++		memset(layout_bytes.ptr(), 0, layout_bytes.size());
++	}
++	for (uint32_t i = 0; i < script->fields.size(); i++) {
++		GDScriptInstance *child = script->fields[i].kind == GDScriptSized::NONE ? value_instance(members[script->fields[i].index]) : nullptr;
++		if (child) {
++			child->layout_parent = owner_id;
++			child->layout_parent_field = i;
++		}
++	}
++}
++
++// Bytes are little-endian on every machine.
++void GDScriptInstance::encode_field(int p_field, uint8_t *r_bytes) const {
++	const GDScript::Field &field = script->fields[p_field];
++	const Variant &value = members[field.index];
++	if (field.kind == GDScriptSized::NONE) {
++		const GDScriptInstance *child = value_instance(value);
++		if (child) {
++			child->encode(r_bytes);
++		}
++		return;
++	}
++	uint64_t bits = 0;
++	if (field.kind == GDScriptSized::F32) {
++		MarshallFloat marshall;
++		marshall.f = double(value);
++		bits = marshall.i;
++	} else if (field.kind == GDScriptSized::F64) {
++		MarshallDouble marshall;
++		marshall.d = value;
++		bits = marshall.l;
++	} else {
++		bits = uint64_t(int64_t(value));
++	}
++	for (int i = 0; i < field.size; i++) {
++		r_bytes[i] = uint8_t(bits >> (8 * i));
++	}
++}
++
++void GDScriptInstance::decode_field(int p_field, const uint8_t *p_bytes) {
++	const GDScript::Field &field = script->fields[p_field];
++	if (field.kind == GDScriptSized::NONE) {
++		GDScriptInstance *child = value_instance(members[field.index]);
++		if (child) {
++			child->decode(p_bytes);
++		}
++		return;
++	}
++	uint64_t bits = 0;
++	for (int i = 0; i < field.size; i++) {
++		bits |= uint64_t(p_bytes[i]) << (8 * i);
++	}
++	if (field.kind == GDScriptSized::F32) {
++		MarshallFloat marshall;
++		marshall.i = uint32_t(bits);
++		members[field.index] = double(marshall.f);
++	} else if (field.kind == GDScriptSized::F64) {
++		MarshallDouble marshall;
++		marshall.l = bits;
++		members[field.index] = marshall.d;
++	} else {
++		members[field.index] = GDScriptSized::narrow(int64_t(bits), field.kind);
++	}
++}
++
++void GDScriptInstance::encode(uint8_t *r_bytes) const {
++	if (script->value_kind == GDScript::VALUE_UNION) {
++		memcpy(r_bytes, layout_bytes.ptr(), layout_bytes.size());
++		return;
++	}
++	for (uint32_t i = 0; i < script->fields.size(); i++) {
++		encode_field(i, r_bytes + script->fields[i].offset);
++	}
++}
++
++void GDScriptInstance::decode(const uint8_t *p_bytes) {
++	if (script->value_kind == GDScript::VALUE_UNION) {
++		memcpy(layout_bytes.ptr(), p_bytes, layout_bytes.size());
++	}
++	for (uint32_t i = 0; i < script->fields.size(); i++) {
++		decode_field(i, p_bytes + script->fields[i].offset);
++	}
++}
++
++void GDScriptInstance::field_written(int p_field) {
++	if (script->value_kind == GDScript::VALUE_UNION && int(layout_bytes.size()) == script->byte_size) {
++		// The other fields are other views of the same bytes.
++		encode_field(p_field, layout_bytes.ptr());
++		for (uint32_t i = 0; i < script->fields.size(); i++) {
++			if (int(i) != p_field) {
++				decode_field(i, layout_bytes.ptr());
++			}
++		}
++	}
++	Object *parent = layout_parent.is_valid() ? ObjectDB::get_instance(layout_parent) : nullptr;
++	if (parent) {
++		GDScriptInstance *instance = static_cast<GDScriptInstance *>(parent->get_script_instance());
++		if (instance && value_instance(parent) == instance && layout_parent_field < int(instance->script->fields.size())) {
++			// Only while the parent still holds this value.
++			if (value_instance(instance->members[instance->script->fields[layout_parent_field].index]) == this) {
++				instance->field_written(layout_parent_field);
++			}
++		}
++	}
++}
++
++// to_bytes(), from_bytes() and byte_size().
++bool GDScriptInstance::call_layout_method(const StringName &p_method, const Variant **p_args, int p_argcount, Variant &r_ret, Callable::CallError &r_error) {
++	r_error.error = Callable::CallError::CALL_OK;
++	if (p_method == SNAME("byte_size") && p_argcount == 0) {
++		r_ret = script->byte_size;
++		return true;
++	}
++	if (p_method == SNAME("to_bytes") && p_argcount == 0) {
++		PackedByteArray bytes;
++		bytes.resize_initialized(script->byte_size);
++		encode(bytes.ptrw());
++		r_ret = bytes;
++		return true;
++	}
++	if (p_method == SNAME("from_bytes") && (p_argcount == 1 || p_argcount == 2)) {
++		if (p_args[0]->get_type() != Variant::PACKED_BYTE_ARRAY) {
++			r_error.error = Callable::CallError::CALL_ERROR_INVALID_ARGUMENT;
++			r_error.argument = 0;
++			r_error.expected = Variant::PACKED_BYTE_ARRAY;
++			return true;
++		}
++		const PackedByteArray bytes = *p_args[0];
++		const int64_t offset = p_argcount == 2 ? int64_t(*p_args[1]) : 0;
++		ERR_FAIL_COND_V_MSG(offset < 0 || offset + script->byte_size > bytes.size(), true,
++				vformat("from_bytes() needs %d bytes at offset %d, but the array has %d.", script->byte_size, offset, bytes.size()));
++		decode(bytes.ptr() + offset);
++		Object *parent = layout_parent.is_valid() ? ObjectDB::get_instance(layout_parent) : nullptr;
++		if (parent && value_instance(parent)) {
++			static_cast<GDScriptInstance *>(parent->get_script_instance())->field_written(layout_parent_field);
++		}
++		r_ret = Variant();
++		return true;
++	}
++	return false;
++}
++
++bool GDScript::call_operator(Variant::Operator p_operator, const Variant &p_a, const Variant &p_b, Variant &r_ret, Callable::CallError &r_error) {
++	bool swapped = false;
++	bool negated = false;
++	const Variant::Operator other = GDScriptOperators::fallback(p_operator, swapped, negated);
++	const Variant::Operator candidates[2] = { p_operator, other };
++	const bool unary = GDScriptOperators::is_unary(p_operator);
++
++	for (int attempt = 0; attempt < 2; attempt++) {
++		const char *method_name = GDScriptOperators::method(candidates[attempt]);
++		const bool swap = attempt == 1 && swapped;
++		const Variant &self = swap ? p_b : p_a;
++		const Variant &argument = swap ? p_a : p_b;
++		if (method_name == nullptr || self.get_type() != Variant::OBJECT) {
++			continue;
++		}
++		Object *object = self.get_validated_object();
++		ScriptInstance *script_instance = object ? object->get_script_instance() : nullptr;
++		if (script_instance == nullptr || script_instance->get_language() != GDScriptLanguage::get_singleton()) {
++			continue;
++		}
++		GDScriptInstance *instance = static_cast<GDScriptInstance *>(script_instance);
++		if (!instance->script->has_operators) {
++			continue;
++		}
++		const Variant *args[1] = { &argument };
++		const int count = unary ? 0 : 1;
++		GDScriptFunction *function = find_method(instance->script.ptr(), method_name, args, count);
++		if (function == nullptr || function->get_argument_count() != count) {
++			continue;
++		}
++		if ((p_operator == Variant::OP_EQUAL || p_operator == Variant::OP_NOT_EQUAL) && function->match_score(args, count) < 0) {
++			continue; // Not something it compares with: the usual identity test.
++		}
++		r_ret = function->call(instance, args, count, r_error);
++		if (negated && attempt == 1 && r_error.error == Callable::CallError::CALL_OK) {
++			r_ret = !r_ret.booleanize();
++		}
++		return true;
++	}
++	if (p_operator == Variant::OP_EQUAL || p_operator == Variant::OP_NOT_EQUAL) {
++		if (GDScriptInstance::value_instance(p_a) && GDScriptInstance::value_instance(p_b)) {
++			r_error.error = Callable::CallError::CALL_OK;
++			r_ret = GDScriptInstance::values_equal(p_a, p_b) == (p_operator == Variant::OP_EQUAL);
++			return true;
++		}
++	}
++	return false;
++}
++
+ GDScriptFunction *GDScript::_super_constructor(GDScript *p_script) {
+ 	if (likely(p_script->valid) && p_script->initializer) {
+ 		return p_script->initializer;
+@@ -187,6 +470,10 @@ GDScriptInstance *GDScript::_create_instance(const Variant **p_args, int p_argco
+ 
+ 	GDScriptFunction *applicable_initializer = _super_constructor(this);
+ 	if (applicable_initializer != nullptr) {
++		if (applicable_initializer->overloaded) {
++			GDScriptFunction *picked = applicable_initializer->pick_overload(p_args, p_argcount);
++			applicable_initializer = picked ? picked : applicable_initializer;
++		}
+ 		applicable_initializer->call(instance, p_args, p_argcount, r_error);
+ 		if (r_error.error != Callable::CallError::CALL_OK) {
+ 			String error_text = Variant::get_call_error_text(instance->owner, "_init", p_args, p_argcount, r_error);
+@@ -195,6 +482,29 @@ GDScriptInstance *GDScript::_create_instance(const Variant **p_args, int p_argco
+ 			ERR_FAIL_V_MSG(nullptr, "Error constructing a GDScriptInstance: " + error_text);
+ 		}
+ 	}
++	// ParadoxWare: without an _init(), a struct takes its fields in order.
++	if (value_kind != VALUE_NONE) {
++		instance->bind_fields();
++		if (applicable_initializer == nullptr && p_argcount > 0) {
++			const int most = value_kind == VALUE_UNION ? MIN(1, int(fields.size())) : int(fields.size());
++			r_error.error = p_argcount > most ? Callable::CallError::CALL_ERROR_TOO_MANY_ARGUMENTS : Callable::CallError::CALL_OK;
++			r_error.expected = most;
++			for (int i = 0; i < p_argcount && r_error.error == Callable::CallError::CALL_OK; i++) {
++				if (!instance->set(fields[i].name, *p_args[i])) {
++					r_error.error = Callable::CallError::CALL_ERROR_INVALID_ARGUMENT;
++					r_error.argument = i;
++					r_error.expected = instance->members[fields[i].index].get_type();
++				}
++			}
++			if (r_error.error != Callable::CallError::CALL_OK) {
++				String error_text = Variant::get_call_error_text(instance->owner, "new", p_args, p_argcount, r_error);
++				instance->script = Ref<GDScript>();
++				instance->owner->set_script_instance(nullptr);
++				ERR_FAIL_V_MSG(nullptr, "Error constructing a struct: " + error_text);
++			}
++		}
++	}
++
+ 	//@TODO make thread safe
+ 	return instance;
+ }
+@@ -810,6 +1120,7 @@ Error GDScript::reload(bool p_keep_state) {
+ 
+ 	valid = false;
+ 	GDScriptParser parser;
++	parser.is_plus = Object::cast_to<GDScriptPlus>(this) != nullptr;
+ 	Error err;
+ 	if (!binary_tokens.is_empty()) {
+ 		err = parser.parse_binary(binary_tokens, path);
+@@ -943,7 +1254,7 @@ Variant GDScript::callp(const StringName &p_method, const Variant **p_args, int
+ 					return "Can't call non-static function '" + String(p_method) + "' in script.";
+ 				}
+ 
+-				return E->value->call(nullptr, p_args, p_argcount, r_error);
++				return find_method(top, p_method, p_args, p_argcount)->call(nullptr, p_args, p_argcount, r_error);
+ 			}
+ 		}
+ 		top = top->base.ptr();
+@@ -1566,11 +1877,32 @@ bool GDScriptInstance::set(const StringName &p_name, const Variant &p_value) {
+ 				}
+ 				value = &tmp;
+ 			}
++			if (member->data_type.sized != GDScriptSized::NONE) {
++				tmp = GDScriptSized::narrow(*value, member->data_type.sized);
++				value = &tmp;
++			}
+ 			if (likely(script->valid) && member->setter) {
+ 				const Variant *args = value;
+ 				Callable::CallError err;
+ 				callp(member->setter, &args, 1, err);
+ 				return err.error == Callable::CallError::CALL_OK;
++			} else if (value->get_type() == Variant::OBJECT || script->has_layout) {
++				// ParadoxWare: a struct is stored as a copy of itself.
++				const bool typed = member->data_type.kind == GDScriptDataType::GDSCRIPT;
++				const Variant stored = typed ? GDScript::copy_value(*value) : *value;
++				int field = -1;
++				for (uint32_t i = 0; script->has_layout && i < script->fields.size(); i++) {
++					field = script->fields[i].index == member->index ? int(i) : field;
++				}
++				if (field >= 0 && script->fields[field].kind == GDScriptSized::NONE && stored.get_type() == Variant::NIL) {
++					return false; // The bytes of a nested struct cannot go away.
++				}
++				members[member->index] = stored;
++				if (field >= 0) {
++					bind_fields();
++					field_written(field);
++				}
++				return true;
+ 			} else {
+ 				members[member->index] = *value;
+ 				return true;
+@@ -1968,14 +2300,16 @@ Variant GDScriptInstance::callp(const StringName &p_method, const Variant **p_ar
+ 		// Call implicit ready first, including for the super classes recursively.
+ 		_call_implicit_ready_recursively(sptr);
+ 	}
+-	while (sptr) {
+-		if (likely(sptr->valid)) {
+-			HashMap<StringName, GDScriptFunction *>::Iterator E = sptr->member_functions.find(p_method);
+-			if (E) {
+-				return E->value->call(this, p_args, p_argcount, r_error);
+-			}
++	GDScriptFunction *function = GDScript::find_method(sptr, p_method, p_args, p_argcount);
++	if (function) {
++		return function->call(this, p_args, p_argcount, r_error);
++	}
++
++	if (script->has_layout) {
++		Variant ret;
++		if (call_layout_method(p_method, p_args, p_argcount, ret, r_error)) {
++			return ret;
+ 		}
+-		sptr = sptr->base.ptr();
+ 	}
+ 
+ 	r_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
+@@ -2034,6 +2368,17 @@ String GDScriptInstance::to_string(bool *r_valid) {
+ 			return ret.operator String();
+ 		}
+ 	}
++	// ParadoxWare: structs print their fields.
++	if (script->value_kind != GDScript::VALUE_NONE) {
++		String text = String(script->local_name) + "(";
++		for (uint32_t i = 0; i < script->fields.size(); i++) {
++			text += (i > 0 ? ", " : "") + String(script->fields[i].name) + ": " + members[script->fields[i].index].stringify();
++		}
++		if (r_valid) {
++			*r_valid = true;
++		}
++		return text + ")";
++	}
+ 	if (r_valid) {
+ 		*r_valid = false;
+ 	}
+@@ -2751,7 +3096,7 @@ bool GDScriptLanguage::is_control_flow_keyword(const String &p_keyword) const {
+ }
+ 
+ bool GDScriptLanguage::handles_global_class_type(const String &p_type) const {
+-	return p_type == "GDScript";
++	return GDPlus::is_script_type(p_type);
+ }
+ 
+ String GDScriptLanguage::get_global_class_name(const String &p_path, String *r_base_type, String *r_icon_path, bool *r_is_abstract, bool *r_is_tool) const {
+diff --git a/modules/gdscript/gdscript.h b/modules/gdscript/gdscript.h
+index 330120b..b54c2e1 100644
+--- a/modules/gdscript/gdscript.h
++++ b/modules/gdscript/gdscript.h
+@@ -182,6 +182,39 @@ private:
+ 	SelfList<GDScriptFunctionState>::List pending_func_states;
+ 
+ 	GDScriptFunction *_super_constructor(GDScript *p_script);
++
++public:
++	// ParadoxWare: the function a call by name runs, looking from p_from to its bases.
++	// ParadoxWare: structs and unions.
++	enum ValueKind : uint8_t {
++		VALUE_NONE,
++		VALUE_STRUCT,
++		VALUE_UNION,
++	};
++	struct Field {
++		StringName name;
++		int index = 0; // Of the member holding it.
++		GDScriptSized::Kind kind = GDScriptSized::NONE; // NONE: a nested struct or union.
++		int offset = 0;
++		int size = 0;
++	};
++	static Variant copy_value(const Variant &p_value);
++	// Set once a script with operator functions or a struct is compiled. Until
++	// then operators on objects cost nothing more than in official Godot.
++	static SafeFlag operators_in_use;
++
++	static GDScriptFunction *find_method(const GDScript *p_from, const StringName &p_name, const Variant **p_args, int p_argcount);
++	// Runs an operator function of p_a, if it has one for this operation.
++	static bool call_operator(Variant::Operator p_operator, const Variant &p_a, const Variant &p_b, Variant &r_ret, Callable::CallError &r_error);
++
++private:
++	ValueKind value_kind = VALUE_NONE;
++	bool has_operators = false; // Declared here or in a base class.
++	bool has_layout = false; // A union or a @packed struct.
++	int byte_size = 0;
++	LocalVector<Field> fields; // In declaration order.
++
++private:
+ 	void _super_implicit_constructor(GDScript *p_script, GDScriptInstance *p_instance, Callable::CallError &r_error);
+ 	GDScriptInstance *_create_instance(const Variant **p_args, int p_argcount, Object *p_owner, Callable::CallError &r_error);
+ 
+@@ -336,6 +369,12 @@ public:
+ 	~GDScript();
+ };
+ 
++// ParadoxWare: a GDScript++ script, from a .gdp file. The engine is GDScript's; the
++// class is how the editor tells the two apart, by name and icon.
++class GDScriptPlus : public GDScript {
++	GDCLASS(GDScriptPlus, GDScript);
++};
++
+ class GDScriptInstance : public ScriptInstance {
+ 	friend class GDScript;
+ 	friend class GDScriptFunction;
+@@ -355,6 +394,22 @@ class GDScriptInstance : public ScriptInstance {
+ 	// Replacing `SelfList` with a better implementation could save 16bytes from the self and list pointer.
+ 	SelfList<GDScriptInstance> script_instance_list; // Linked list of instances with the same script.
+ 
++	// ParadoxWare: a union keeps the bytes its fields share; a struct inside a
++	// union tells it about writes.
++	LocalVector<uint8_t> layout_bytes;
++	ObjectID layout_parent;
++	int layout_parent_field = -1;
++
++	static GDScriptInstance *value_instance(const Variant &p_value);
++	static bool values_equal(const Variant &p_a, const Variant &p_b);
++	void bind_fields();
++	void encode_field(int p_field, uint8_t *r_bytes) const;
++	void decode_field(int p_field, const uint8_t *p_bytes);
++	void encode(uint8_t *r_bytes) const;
++	void decode(const uint8_t *p_bytes);
++	void field_written(int p_field);
++	bool call_layout_method(const StringName &p_method, const Variant **p_args, int p_argcount, Variant &r_ret, Callable::CallError &r_error);
++
+ 	void _call_implicit_ready_recursively(GDScript *p_script);
+ 
+ public:
+diff --git a/modules/gdscript/gdscript_analyzer.cpp b/modules/gdscript/gdscript_analyzer.cpp
+index 3bb7b87..87eb8ab 100644
+--- a/modules/gdscript/gdscript_analyzer.cpp
++++ b/modules/gdscript/gdscript_analyzer.cpp
+@@ -29,6 +29,8 @@
+ /**************************************************************************/
+ 
+ #include "gdscript_analyzer.h"
++#include "gdscript_operators.h"
++#include "modules/gdscript/gdscript_plus.h"
+ 
+ #include "gdscript.h"
+ #include "gdscript_utility_callable.h"
+@@ -55,6 +57,8 @@
+ #define UNNAMED_ENUM "<anonymous enum>"
+ #define ENUM_SEPARATOR "."
+ 
++static bool _same_parameters(const GDScriptParser::FunctionNode *p_a, const GDScriptParser::FunctionNode *p_b);
++
+ static MethodInfo info_from_utility_func(const StringName &p_function) {
+ 	ERR_FAIL_COND_V(!Variant::has_utility_function(p_function), MethodInfo());
+ 
+@@ -440,7 +444,7 @@ Error GDScriptAnalyzer::resolve_class_inheritance(GDScriptParser::ClassNode *p_c
+ 			if (p_class->extends_path.is_relative_path()) {
+ 				p_class->extends_path = class_type.script_path.get_base_dir().path_join(p_class->extends_path).simplify_path();
+ 			}
+-			if (!p_class->extends_path.has_extension(GDScriptLanguage::get_singleton()->get_extension())) {
++			if (!GDPlus::is_script_path(p_class->extends_path)) {
+ 				push_error(vformat(R"("%s" is not a GDScript.)", p_class->extends_path), p_class, p_class->extends_end_line, p_class->extends_start_column, p_class->extends_end_line, p_class->extends_end_column);
+ 				return ERR_PARSE_ERROR;
+ 			}
+@@ -477,7 +481,7 @@ Error GDScriptAnalyzer::resolve_class_inheritance(GDScriptParser::ClassNode *p_c
+ 
+ 				if (GDScript::is_canonically_equal_paths(base_path, parser->script_path)) {
+ 					base = parser->head->self_type;
+-				} else if (base_path.has_extension(GDScriptLanguage::get_singleton()->get_extension())) {
++				} else if (GDPlus::is_script_path(base_path)) {
+ 					Ref<GDScriptParserRef> base_parser = parser->get_depended_parser_for(base_path);
+ 					if (base_parser.is_null()) {
+ 						push_error(vformat(R"(Could not resolve super class "%s".)", name), id);
+@@ -503,7 +507,7 @@ Error GDScriptAnalyzer::resolve_class_inheritance(GDScriptParser::ClassNode *p_c
+ 				}
+ 			} else if (ProjectSettings::get_singleton()->has_autoload(name) && ProjectSettings::get_singleton()->get_autoload(name).is_singleton) {
+ 				const ProjectSettings::AutoloadInfo &info = ProjectSettings::get_singleton()->get_autoload(name);
+-				if (!info.path.has_extension(GDScriptLanguage::get_singleton()->get_extension())) {
++				if (!GDPlus::is_script_path(info.path)) {
+ 					push_error(vformat(R"(Singleton %s is not a GDScript.)", info.name), id);
+ 					return ERR_PARSE_ERROR;
+ 				}
+@@ -717,8 +721,11 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+ 	const GDScriptParser::IdentifierNode *first_id = p_type->type_chain[0];
+ 	StringName first = first_id->name;
+ 	bool type_found = false;
++	// ParadoxWare: a variable or function cannot be a type, so one named like a sized
++	// type (in an old base class, say) does not hide that type from a .gdp file.
++	const bool sized_name = parser->is_plus && p_type->type_chain.size() == 1 && GDScriptSized::find(first) != GDScriptSized::NONE;
+ 
+-	if (first_id->suite && first_id->suite->has_local(first)) {
++	if (first_id->suite && first_id->suite->has_local(first) && !(sized_name && first_id->suite->get_local(first).type != GDScriptParser::SuiteNode::Local::CONSTANT)) {
+ 		const GDScriptParser::SuiteNode::Local &local = first_id->suite->get_local(first);
+ 		if (local.type == GDScriptParser::SuiteNode::Local::CONSTANT) {
+ 			result = local.get_datatype();
+@@ -794,6 +801,9 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+ 
+ 			if (builtin_type == Variant::ARRAY) {
+ 				GDScriptParser::DataType container_type = type_from_metatype(resolve_datatype(p_type->get_container_type_or_null(0)));
++				if (container_type.sized != GDScriptSized::NONE) {
++					push_error(vformat(R"(An Array cannot hold "%s"; use int or float, or a packed array.)", container_type.to_string()), p_type);
++				}
+ 				if (container_type.kind != GDScriptParser::DataType::VARIANT) {
+ 					container_type.is_constant = false;
+ 					result.set_container_element_type(0, container_type);
+@@ -806,6 +816,9 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+ 					result.set_container_element_type(0, key_type);
+ 				}
+ 				GDScriptParser::DataType value_type = type_from_metatype(resolve_datatype(p_type->get_container_type_or_null(1)));
++				if (key_type.sized != GDScriptSized::NONE || value_type.sized != GDScriptSized::NONE) {
++					push_error(R"(A Dictionary cannot hold sized number types; use int or float.)", p_type);
++				}
+ 				if (value_type.kind != GDScriptParser::DataType::VARIANT) {
+ 					value_type.is_constant = false;
+ 					result.set_container_element_type(1, value_type);
+@@ -821,7 +834,7 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+ 				result = parser->head->self_type;
+ 			} else {
+ 				const String path = ScriptServer::get_global_class_path(first);
+-				if (path.has_extension(GDScriptLanguage::get_singleton()->get_extension())) {
++				if (GDPlus::is_script_path(path)) {
+ 					Ref<GDScriptParserRef> ref = parser->get_depended_parser_for(path);
+ 					if (ref.is_null() || ref->raise_status(GDScriptParserRef::INHERITANCE_SOLVED) != OK) {
+ 						push_error(vformat(R"(Could not parse global class "%s" from "%s".)", first, ScriptServer::get_global_class_path(first)), p_type);
+@@ -847,7 +860,7 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+ 						}
+ 					}
+ 				}
+-			} else if (ResourceLoader::get_resource_type(autoload.path) == "GDScript") {
++			} else if (GDPlus::is_script_type(ResourceLoader::get_resource_type(autoload.path))) {
+ 				script_path = autoload.path;
+ 			}
+ 			if (script_path.is_empty()) {
+@@ -890,6 +903,7 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+ 					resolve_class_member(script_class, first, p_type);
+ 
+ 					GDScriptParser::ClassNode::Member member = script_class->get_member(first);
++					check_access(script_class, member, p_type);
+ 					switch (member.type) {
+ 						case GDScriptParser::ClassNode::Member::CLASS:
+ 							result = member.get_datatype();
+@@ -921,6 +935,9 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+ 							}
+ 							[[fallthrough]];
+ 						default:
++							if (sized_name) {
++								break;
++							}
+ 							push_error(vformat(R"("%s" is a %s, so it can't be used as a type.)", first, member.get_type_name()), p_type);
+ 							return bad_type;
+ 					}
+@@ -929,6 +946,13 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+ 		}
+ 	}
+ 
++	// Only when nothing else has the name, so an existing class keeps it.
++	if (!result.is_set() && sized_name) {
++		result.kind = GDScriptParser::DataType::BUILTIN;
++		result.sized = GDScriptSized::find(first);
++		result.builtin_type = GDScriptSized::variant_type(result.sized);
++	}
++
+ 	if (!result.is_set()) {
+ 		push_error(vformat(R"(Could not find type "%s" in the current scope.)", first), p_type);
+ 		return bad_type;
+@@ -1338,11 +1362,29 @@ void GDScriptAnalyzer::resolve_class_interface(GDScriptParser::ClassNode *p_clas
+ 		if (base_type.kind == GDScriptParser::DataType::CLASS) {
+ 			GDScriptParser::ClassNode *base_class = base_type.class_type;
+ 			resolve_class_interface(base_class, p_class);
++			if (base_class->value_kind != GDScriptParser::ClassNode::VALUE_NONE) {
++				push_error(R"(A struct or union cannot be extended.)", p_class);
++			}
+ 		}
+ 
+ 		for (uint32_t i = 0; i < p_class->members.size(); i++) {
+ 			resolve_class_member(p_class, i);
+ 
++			// ParadoxWare: two overloads must be told apart when called.
++			if (p_class->members[i].type == GDScriptParser::ClassNode::Member::FUNCTION) {
++				const GDScriptParser::FunctionNode *function = p_class->members[i].function;
++				for (GDScriptParser::FunctionNode *other = function->next_overload; other; other = other->next_overload) {
++					for (uint32_t j = 0; j < p_class->members.size(); j++) {
++						if (p_class->members[j].type == GDScriptParser::ClassNode::Member::FUNCTION && p_class->members[j].function == other) {
++							resolve_class_member(p_class, j);
++						}
++					}
++					if (_same_parameters(function, other)) {
++						push_error(vformat(R"(Function "%s" is already declared with these parameter types.)", function->identifier->name), other->identifier);
++					}
++				}
++			}
++
+ #ifdef DEBUG_ENABLED
+ 			if (!has_static_data) {
+ 				GDScriptParser::ClassNode::Member member = p_class->members[i];
+@@ -1353,6 +1395,10 @@ void GDScriptAnalyzer::resolve_class_interface(GDScriptParser::ClassNode *p_clas
+ #endif // DEBUG_ENABLED
+ 		}
+ 
++		if (p_class->value_kind != GDScriptParser::ClassNode::VALUE_NONE) {
++			check_value_class(p_class);
++		}
++
+ #ifdef DEBUG_ENABLED
+ 		if (!has_static_data && p_class->annotated_static_unload) {
+ 			GDScriptParser::Node *static_unload = nullptr;
+@@ -1883,7 +1929,7 @@ void GDScriptAnalyzer::resolve_function_signature(GDScriptParser::FunctionNode *
+ 		int default_par_count = 0;
+ 		BitField<MethodFlags> method_flags = {};
+ 		StringName native_base;
+-		if (!p_is_lambda && get_function_signature(p_function, false, base_type, function_name, parent_return_type, parameters_types, default_par_count, method_flags, &native_base)) {
++		if (!p_is_lambda && !p_function->is_overload && get_function_signature(p_function, false, base_type, function_name, parent_return_type, parameters_types, default_par_count, method_flags, &native_base)) {
+ 			bool valid = p_function->is_static == method_flags.has_flag(METHOD_FLAG_STATIC);
+ 
+ 			if (p_function->return_type == nullptr) {
+@@ -2207,6 +2253,10 @@ void GDScriptAnalyzer::resolve_assignable(GDScriptParser::AssignableNode *p_assi
+ 
+ 		if (has_specified_type && p_assignable->initializer->is_constant) {
+ 			update_const_expression_builtin_type(p_assignable->initializer, specified_type, "assign");
++			// ParadoxWare: a sized constant holds the narrowed value from the start.
++			if (specified_type.sized != GDScriptSized::NONE && p_assignable->initializer->is_constant) {
++				p_assignable->initializer->reduced_value = GDScriptSized::narrow(p_assignable->initializer->reduced_value, specified_type.sized);
++			}
+ 		}
+ 		GDScriptParser::DataType initializer_type = p_assignable->initializer->type_constraint;
+ 
+@@ -3297,6 +3347,265 @@ const char *check_for_renamed_identifier(String identifier, GDScriptParser::Node
+ }
+ #endif // SUGGEST_GODOT4_RENAMES
+ 
++// ParadoxWare: the types a call is dispatched on, so sizes do not count.
++static bool _same_parameters(const GDScriptParser::FunctionNode *p_a, const GDScriptParser::FunctionNode *p_b) {
++	if (p_a->parameters.size() != p_b->parameters.size() || p_a->is_vararg() != p_b->is_vararg()) {
++		return false;
++	}
++	for (uint32_t i = 0; i < p_a->parameters.size(); i++) {
++		const GDScriptParser::DataType a = p_a->parameters[i]->type_constraint;
++		const GDScriptParser::DataType b = p_b->parameters[i]->type_constraint;
++		const bool a_any = a.is_variant() || !a.is_hard_type();
++		const bool b_any = b.is_variant() || !b.is_hard_type();
++		if (a_any || b_any) {
++			if (a_any != b_any) {
++				return false;
++			}
++			continue;
++		}
++		const bool a_int = a.kind == GDScriptParser::DataType::ENUM || (a.kind == GDScriptParser::DataType::BUILTIN && a.builtin_type == Variant::INT);
++		const bool b_int = b.kind == GDScriptParser::DataType::ENUM || (b.kind == GDScriptParser::DataType::BUILTIN && b.builtin_type == Variant::INT);
++		if (a_int || b_int) {
++			if (a_int != b_int) {
++				return false;
++			}
++			continue;
++		}
++		if (a.kind != b.kind) {
++			return false;
++		}
++		switch (a.kind) {
++			case GDScriptParser::DataType::BUILTIN:
++				if (a.builtin_type != b.builtin_type) {
++					return false;
++				}
++				break;
++			case GDScriptParser::DataType::NATIVE:
++				if (a.native_type != b.native_type) {
++					return false;
++				}
++				break;
++			case GDScriptParser::DataType::CLASS:
++				if (a.class_type->fqcn != b.class_type->fqcn) {
++					return false;
++				}
++				break;
++			case GDScriptParser::DataType::SCRIPT:
++				if (a.script_path != b.script_path) {
++					return false;
++				}
++				break;
++			default:
++				break;
++		}
++	}
++	return true;
++}
++
++// Every signature of a name, nearest class first; overridden ones are left out.
++void GDScriptAnalyzer::collect_overloads(GDScriptParser::ClassNode *p_class, const StringName &p_name, const GDScriptParser::Node *p_source, LocalVector<Overload> &r_overloads) {
++	for (GDScriptParser::ClassNode *c = p_class; c; c = c->base_type.class_type) {
++		if (c->has_function(p_name)) {
++			for (uint32_t i = 0; i < c->members.size(); i++) {
++				if (c->members[i].type != GDScriptParser::ClassNode::Member::FUNCTION || c->members[i].function->identifier->name != p_name) {
++					continue;
++				}
++				resolve_class_member(c, i, p_source);
++				GDScriptParser::FunctionNode *function = c->members[i].function;
++				bool overridden = false;
++				for (const Overload &other : r_overloads) {
++					overridden = overridden || (other.owner != c && _same_parameters(other.function, function));
++				}
++				if (!overridden) {
++					r_overloads.push_back({ c, function });
++				}
++			}
++		}
++		resolve_class_inheritance(c, p_source);
++	}
++}
++
++// How well the static types of the arguments fit; negative when they cannot.
++int GDScriptAnalyzer::score_overload(const GDScriptParser::FunctionNode *p_function, const GDScriptParser::CallNode *p_call, bool &r_uncertain) {
++	const int count = p_call->arguments.size();
++	const int total = p_function->parameters.size();
++	int required = 0;
++	for (const GDScriptParser::ParameterNode *parameter : p_function->parameters) {
++		required += parameter->initializer == nullptr ? 1 : 0;
++	}
++	if (count < required || (count > total && !p_function->is_vararg())) {
++		return -1;
++	}
++
++	int score = 1000 - MAX(0, total - count) - (p_function->is_vararg() ? 500 : 0);
++	for (int i = 0; i < MIN(count, total); i++) {
++		const GDScriptParser::DataType parameter = p_function->parameters[i]->type_constraint;
++		const GDScriptParser::DataType argument = p_call->arguments[i]->type_constraint;
++		if (parameter.is_variant() || !parameter.is_hard_type()) {
++			score += 1;
++		} else if (argument.is_variant() || !argument.is_hard_type()) {
++			score += 1;
++			r_uncertain = true;
++		} else if (argument.kind == GDScriptParser::DataType::BUILTIN && parameter.kind == GDScriptParser::DataType::BUILTIN && argument.builtin_type == parameter.builtin_type) {
++			score += 10000;
++		} else if (argument.kind == GDScriptParser::DataType::ENUM && parameter.kind == GDScriptParser::DataType::ENUM && argument.native_type == parameter.native_type) {
++			score += 10000;
++		} else if (is_type_compatible(parameter, argument, false)) {
++			score += parameter.kind == GDScriptParser::DataType::BUILTIN ? 100 : 5000;
++		} else if (is_type_compatible(parameter, argument, true)) {
++			score += 100;
++		} else {
++			return -1;
++		}
++	}
++	return score;
++}
++
++static bool _contains_struct(const GDScriptParser::ClassNode *p_class, const GDScriptParser::ClassNode *p_searched, HashSet<const GDScriptParser::ClassNode *> &r_seen) {
++	for (const GDScriptParser::ClassNode::Member &member : p_class->members) {
++		if (member.type != GDScriptParser::ClassNode::Member::VARIABLE || member.variable->is_static || !member.variable->type_constraint.is_value_struct()) {
++			continue;
++		}
++		const GDScriptParser::ClassNode *inner = member.variable->type_constraint.class_type;
++		if (inner == p_searched || (!r_seen.has(inner) && (r_seen.insert(inner), _contains_struct(inner, p_searched, r_seen)))) {
++			return true;
++		}
++	}
++	return false;
++}
++
++// ParadoxWare: what a struct, a union or a @packed struct may hold.
++void GDScriptAnalyzer::check_value_class(const GDScriptParser::ClassNode *p_class) {
++	for (const GDScriptParser::ClassNode::Member &member : p_class->members) {
++		if (member.type != GDScriptParser::ClassNode::Member::VARIABLE || member.variable->is_static) {
++			continue;
++		}
++		const GDScriptParser::VariableNode *field = member.variable;
++		const GDScriptParser::DataType type = field->type_constraint;
++		if (p_class->has_layout()) {
++			const bool number = type.is_hard_type() && type.kind == GDScriptParser::DataType::BUILTIN && (type.builtin_type == Variant::INT || type.builtin_type == Variant::FLOAT);
++			const bool packed = type.is_value_struct() && type.class_type->has_layout();
++			if (!number && !packed) {
++				push_error(vformat(R"(Field "%s" of a union or @packed struct must be a number type, a union or a @packed struct.)", field->identifier->name), field);
++			}
++			if (p_class->value_kind == GDScriptParser::ClassNode::VALUE_UNION && field->initializer) {
++				push_error(vformat(R"(Union field "%s" cannot have an initial value: the fields share their bytes.)", field->identifier->name), field);
++			}
++			if (field->property != GDScriptParser::VariableNode::PROP_NONE) {
++				push_error(vformat(R"(Field "%s" of a union or @packed struct cannot have a setter or getter.)", field->identifier->name), field);
++			}
++		}
++		HashSet<const GDScriptParser::ClassNode *> seen;
++		if (type.is_value_struct() && (type.class_type == p_class || _contains_struct(type.class_type, p_class, seen))) {
++			push_error(vformat(R"(Field "%s" would make "%s" contain itself.)", field->identifier->name, p_class->identifier->name), field);
++		}
++	}
++}
++
++// ParadoxWare: the type of an operation on a class with operator functions.
++// Returns false when the class has none for it, leaving the usual rules.
++bool GDScriptAnalyzer::find_operator(Variant::Operator p_operation, const GDScriptParser::DataType &p_a, const GDScriptParser::DataType &p_b, const GDScriptParser::Node *p_source, GDScriptParser::DataType &r_type, bool &r_valid) {
++	const bool unary = GDScriptOperators::is_unary(p_operation);
++	bool swapped = false;
++	bool negated = false;
++	const Variant::Operator other = GDScriptOperators::fallback(p_operation, swapped, negated);
++	const Variant::Operator candidates[2] = { p_operation, other };
++
++	for (int attempt = 0; attempt < 2; attempt++) {
++		const Variant::Operator operation = candidates[attempt];
++		const bool swap = attempt == 1 && swapped;
++		const GDScriptParser::DataType &self = swap ? p_b : p_a;
++		const GDScriptParser::DataType &argument = swap ? p_a : p_b;
++		if (GDScriptOperators::method(operation) == nullptr || self.kind != GDScriptParser::DataType::CLASS || self.is_meta_type || !self.class_type->inherits_function(GDScriptOperators::method(operation))) {
++			continue;
++		}
++		LocalVector<Overload> overloads;
++		collect_overloads(self.class_type, GDScriptOperators::method(operation), p_source, overloads);
++		bool declared = false;
++		bool agreed = true;
++		const Overload *chosen = nullptr;
++		for (const Overload &candidate : overloads) {
++			if (candidate.function->parameters.size() != (unary ? 0u : 1u)) {
++				continue;
++			}
++			declared = true;
++			if (!unary) {
++				const GDScriptParser::DataType parameter = candidate.function->parameters[0]->type_constraint;
++				const bool anything = parameter.is_variant() || !parameter.is_hard_type() || argument.is_variant() || !argument.is_hard_type();
++				if (!anything && !is_type_compatible(parameter, argument, true)) {
++					continue;
++				}
++			}
++			agreed = agreed && (chosen == nullptr || chosen->function->return_type_constraint == candidate.function->return_type_constraint);
++			chosen = chosen ? chosen : &candidate;
++		}
++		if (!declared) {
++			continue;
++		}
++		if (chosen == nullptr) {
++			// Comparing with something else still asks whether it is the same object.
++			if (p_operation == Variant::OP_EQUAL || p_operation == Variant::OP_NOT_EQUAL) {
++				return false;
++			}
++			r_valid = false;
++			return true;
++		}
++		check_access(chosen->owner, GDScriptParser::ClassNode::Member(chosen->function), p_source);
++		r_valid = true;
++		r_type = chosen->function->return_type_constraint;
++		r_type.is_meta_type = false;
++		if (negated && attempt == 1) {
++			r_type.kind = GDScriptParser::DataType::BUILTIN;
++			r_type.builtin_type = Variant::BOOL;
++			r_type.type_source = GDScriptParser::DataType::ANNOTATED_INFERRED;
++		} else if (!agreed || !r_type.is_hard_type()) {
++			r_type = GDScriptParser::DataType();
++			r_type.kind = GDScriptParser::DataType::VARIANT;
++		}
++		return true;
++	}
++	return false;
++}
++
++// ParadoxWare: private members belong to the code of their class, inner classes
++// included; protected ones also to the code of its subclasses.
++void GDScriptAnalyzer::check_access(const GDScriptParser::ClassNode *p_owner, const GDScriptParser::ClassNode::Member &p_member, const GDScriptParser::Node *p_source) {
++	const GDScriptParser::Node *node = p_member.type == GDScriptParser::ClassNode::Member::ENUM_VALUE ? p_member.enum_value.parent_enum : p_member.get_source_node();
++	if (node == nullptr || node->access == GDScriptParser::Node::ACCESS_PUBLIC) {
++		return;
++	}
++	const bool is_private = node->access == GDScriptParser::Node::ACCESS_PRIVATE;
++
++	for (const GDScriptParser::ClassNode *scope = parser->current_class; scope; scope = scope->outer) {
++		for (const GDScriptParser::ClassNode *c = scope; c; c = is_private ? nullptr : c->base_type.class_type) {
++			// Compare names: another script's tree may be a separate parse of this one.
++			if (c == p_owner || c->fqcn == p_owner->fqcn) {
++				return;
++			}
++		}
++	}
++
++	const String owner_name = p_owner->identifier ? String(p_owner->identifier->name) : p_owner->fqcn.get_file();
++	push_error(vformat(R"(Cannot access %s member "%s" of class "%s" from here.)", is_private ? "private" : "protected", p_member.get_name(), owner_name), p_source);
++}
++
++// ParadoxWare: scripts written before the sized casts may have methods with their names.
++bool GDScriptAnalyzer::_has_gdscript_utility(const StringName &p_name) const {
++	return GDScriptUtilityFunctions::function_exists(p_name) && (parser->is_plus || !GDPlus::is_plus_utility(p_name));
++}
++
++bool GDScriptAnalyzer::_is_shadowed_cast(const StringName &p_name) const {
++	if (!GDPlus::is_plus_utility(p_name)) {
++		return false;
++	}
++	for (const GDScriptParser::ClassNode *c = parser->current_class; c; c = c->base_type.class_type) {
++		if (c->has_function(p_name)) {
++			return true;
++		}
++	}
++	return false;
++}
++
+ void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_await, bool p_is_root) {
+ 	bool all_is_constant = true;
+ 	HashMap<int, GDScriptParser::ArrayNode *> arrays; // For array literal to potentially type when passing.
+@@ -3506,7 +3815,8 @@ void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_a
+ 
+ 			p_call->type_constraint = call_type;
+ 			return;
+-		} else if (GDScriptUtilityFunctions::function_exists(function_name)) {
++		} else if (_has_gdscript_utility(function_name) && !_is_shadowed_cast(function_name)) {
++			p_call->calls_cast = true;
+ 			MethodInfo function_info = GDScriptUtilityFunctions::get_function_info(function_name);
+ 
+ 			if (!p_is_root && !p_is_await && function_info.return_val.type == Variant::NIL && ((function_info.return_val.usage & PROPERTY_USAGE_NIL_IS_VARIANT) == 0)) {
+@@ -3556,6 +3866,7 @@ void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_a
+ 				validate_call_arg(function_info, p_call);
+ 			}
+ 			p_call->type_constraint = type_from_property(function_info.return_val, false, p_call);
++			p_call->type_constraint.sized = GDScriptSized::find(function_name); // Casts such as uint8().
+ 			return;
+ 		} else if (Variant::has_utility_function(function_name)) {
+ 			MethodInfo function_info = info_from_utility_func(function_name);
+@@ -3964,7 +4275,7 @@ GDScriptParser::DataType GDScriptAnalyzer::make_global_class_meta_type(const Str
+ 	GDScriptParser::DataType type;
+ 
+ 	const String path = ScriptServer::get_global_class_path(p_class_name);
+-	if (path.has_extension(GDScriptLanguage::get_singleton()->get_extension())) {
++	if (GDPlus::is_script_path(path)) {
+ 		Ref<GDScriptParserRef> ref = parser->get_depended_parser_for(path);
+ 		if (ref.is_null()) {
+ 			push_error(vformat(R"(Could not find script for class "%s".)", p_class_name), p_source);
+@@ -4263,6 +4574,7 @@ void GDScriptAnalyzer::reduce_identifier_from_base(GDScriptParser::IdentifierNod
+ 			resolve_class_member(script_class, name, p_identifier);
+ 
+ 			GDScriptParser::ClassNode::Member member = script_class->get_member(name);
++			check_access(script_class, member, p_identifier);
+ 			switch (member.type) {
+ 				case GDScriptParser::ClassNode::Member::CONSTANT: {
+ 					p_identifier->type_constraint = member.get_datatype();
+@@ -4656,7 +4968,7 @@ void GDScriptAnalyzer::reduce_identifier(GDScriptParser::IdentifierNode *p_ident
+ 			result.kind = GDScriptParser::DataType::NATIVE;
+ 			result.builtin_type = Variant::OBJECT;
+ 			result.native_type = SNAME("Node");
+-			if (ResourceLoader::get_resource_type(autoload.path) == "GDScript") {
++			if (GDPlus::is_script_type(ResourceLoader::get_resource_type(autoload.path))) {
+ 				Ref<GDScriptParserRef> single_parser = parser->get_depended_parser_for(autoload.path);
+ 				if (single_parser.is_valid()) {
+ 					Error err = single_parser->raise_status(GDScriptParserRef::INHERITANCE_SOLVED);
+@@ -4718,7 +5030,7 @@ void GDScriptAnalyzer::reduce_identifier(GDScriptParser::IdentifierNode *p_ident
+ 		return;
+ 	}
+ 
+-	if (Variant::has_utility_function(name) || GDScriptUtilityFunctions::function_exists(name)) {
++	if (Variant::has_utility_function(name) || _has_gdscript_utility(name)) {
+ 		p_identifier->is_constant = true;
+ 		p_identifier->reduced_value = Callable(memnew(GDScriptUtilityCallable(name)));
+ 		MethodInfo method_info;
+@@ -4822,7 +5134,7 @@ void GDScriptAnalyzer::reduce_preload(GDScriptParser::PreloadNode *p_preload) {
+ 			// Must load GDScript separately to permit cyclic references
+ 			// as ResourceLoader::load() detects and rejects those.
+ 			const String &res_type = ResourceLoader::get_resource_type(p_preload->resolved_path);
+-			if (res_type == "GDScript") {
++			if (GDPlus::is_script_type(res_type)) {
+ 				Error err = OK;
+ 				Ref<GDScript> res = get_depended_shallow_script(p_preload->resolved_path, err);
+ 				p_preload->resource = res;
+@@ -5998,6 +6310,56 @@ bool GDScriptAnalyzer::get_function_signature(GDScriptParser::Node *p_source, bo
+ 		return false;
+ 	}
+ 
++	// ParadoxWare: built into structs and unions unless they declare their own.
++	if (p_base_type.kind == GDScriptParser::DataType::CLASS && p_base_type.class_type && p_base_type.class_type->value_kind != GDScriptParser::ClassNode::VALUE_NONE) {
++		GDScriptParser::ClassNode *value = p_base_type.class_type;
++		GDScriptParser::DataType type;
++		type.type_source = GDScriptParser::DataType::ANNOTATED_EXPLICIT;
++		type.kind = GDScriptParser::DataType::BUILTIN;
++
++		if (p_is_constructor && !value->has_function(GDScriptLanguage::get_singleton()->strings._init)) {
++			// The fields in order, all optional. A union takes its first one.
++			for (uint32_t i = 0; i < value->members.size(); i++) {
++				if (value->members[i].type != GDScriptParser::ClassNode::Member::VARIABLE || value->members[i].variable->is_static) {
++					continue;
++				}
++				resolve_class_member(value, i, p_source);
++				r_par_types.push_back(value->members[i].variable->type_constraint);
++				if (value->value_kind == GDScriptParser::ClassNode::VALUE_UNION) {
++					break;
++				}
++			}
++			r_default_arg_count = r_par_types.size();
++			r_method_flags.set_flag(METHOD_FLAG_STATIC);
++			r_return_type = p_base_type;
++			r_return_type.is_meta_type = false;
++			return true;
++		}
++
++		if (!p_is_constructor && !p_base_type.is_meta_type && value->has_layout() && !value->has_function(p_function)) {
++			if (p_function == SNAME("to_bytes")) {
++				type.builtin_type = Variant::PACKED_BYTE_ARRAY;
++				r_return_type = type;
++				return true;
++			}
++			if (p_function == SNAME("byte_size")) {
++				type.builtin_type = Variant::INT;
++				r_return_type = type;
++				return true;
++			}
++			if (p_function == SNAME("from_bytes")) {
++				type.builtin_type = Variant::PACKED_BYTE_ARRAY;
++				r_par_types.push_back(type);
++				type.builtin_type = Variant::INT;
++				r_par_types.push_back(type);
++				r_default_arg_count = 1;
++				type.builtin_type = Variant::NIL;
++				r_return_type = type;
++				return true;
++			}
++		}
++	}
++
+ 	StringName base_native = p_base_type.native_type;
+ 	if (base_native != StringName()) {
+ 		// Empty native class might happen in some Script implementations.
+@@ -6024,6 +6386,7 @@ bool GDScriptAnalyzer::get_function_signature(GDScriptParser::Node *p_source, bo
+ 
+ 	GDScriptParser::ClassNode *base_class = p_base_type.class_type;
+ 	GDScriptParser::FunctionNode *found_function = nullptr;
++	GDScriptParser::ClassNode *found_in = nullptr;
+ 
+ 	while (found_function == nullptr && base_class != nullptr) {
+ 		if (base_class->has_member(function_name)) {
+@@ -6035,12 +6398,85 @@ bool GDScriptAnalyzer::get_function_signature(GDScriptParser::Node *p_source, bo
+ 
+ 			resolve_class_member(base_class, function_name, p_source);
+ 			found_function = base_class->get_member(function_name).function;
++			found_in = base_class;
+ 		}
+ 
+ 		resolve_class_inheritance(base_class, p_source);
+ 		base_class = base_class->base_type.class_type;
+ 	}
+ 
++	if (found_function != nullptr) {
++		GDScriptParser::ClassNode *owner = found_in;
++		LocalVector<Overload> overloads;
++		if (p_base_type.class_type->has_overloads(function_name)) {
++			collect_overloads(p_base_type.class_type, function_name, p_source, overloads);
++		}
++
++		if (p_source->type == GDScriptParser::Node::CALL && overloads.size() > 1) {
++			const GDScriptParser::CallNode *call = static_cast<const GDScriptParser::CallNode *>(p_source);
++			bool uncertain = false;
++			int best = -1;
++			int best_count = 0;
++			LocalVector<Overload> fitting;
++			for (const Overload &candidate : overloads) {
++				const int score = score_overload(candidate.function, call, uncertain);
++				if (score < 0) {
++					continue;
++				}
++				fitting.push_back(candidate);
++				if (score > best) {
++					best = score;
++					best_count = 1;
++					found_function = candidate.function;
++					owner = candidate.owner;
++				} else if (score == best) {
++					best_count++;
++				}
++			}
++
++			if (fitting.is_empty()) {
++				String types;
++				for (uint32_t i = 0; i < call->arguments.size(); i++) {
++					types += (i > 0 ? ", " : "") + call->arguments[i]->type_constraint.to_string();
++				}
++				push_error(vformat(R"*(No overload of "%s()" takes (%s).)*", p_function, types), p_source);
++			} else if (fitting.size() > 1 && (uncertain || best_count > 1)) {
++				// Decided when the game runs: check only what all candidates share.
++				GDScriptParser::DataType any;
++				any.type_source = GDScriptParser::DataType::INFERRED;
++				any.kind = GDScriptParser::DataType::VARIANT;
++				r_return_type = fitting[0].function->return_type_constraint;
++				for (const Overload &candidate : fitting) {
++					check_access(candidate.owner, GDScriptParser::ClassNode::Member(candidate.function), p_source);
++					if (candidate.function->return_type_constraint != r_return_type || !candidate.function->return_type_constraint.is_hard_type()) {
++						r_return_type = any;
++					}
++				}
++				for (uint32_t i = 0; i < call->arguments.size(); i++) {
++					r_par_types.push_back(any);
++				}
++				r_return_type.is_meta_type = false;
++				if (found_function->is_static) {
++					r_method_flags.set_flag(METHOD_FLAG_STATIC);
++				}
++				return true;
++			}
++		} else if (p_source->type == GDScriptParser::Node::FUNCTION) {
++			// Overriding one of several inherited signatures.
++			for (const Overload &candidate : overloads) {
++				if (_same_parameters(candidate.function, static_cast<const GDScriptParser::FunctionNode *>(p_source))) {
++					found_function = candidate.function;
++					break;
++				}
++			}
++		}
++
++		// Overriding checks the signature through here too; only calls are access.
++		if (p_source->type == GDScriptParser::Node::CALL) {
++			check_access(owner, GDScriptParser::ClassNode::Member(found_function), p_source);
++		}
++	}
++
+ 	if (found_function != nullptr) {
+ 		if (found_function->is_abstract) {
+ 			r_method_flags.set_flag(METHOD_FLAG_VIRTUAL_REQUIRED);
+@@ -6191,6 +6627,10 @@ void GDScriptAnalyzer::is_shadowing(GDScriptParser::IdentifierNode *p_identifier
+ 		GDScriptLanguage::get_singleton()->get_public_functions(&gdscript_funcs);
+ 
+ 		for (MethodInfo &info : gdscript_funcs) {
++			// GDScript++ names that older scripts are free to use as their own.
++			if (GDScriptSized::find(info.name) != GDScriptSized::NONE || info.name == SNAME("struct_copy")) {
++				continue;
++			}
+ 			if (info.name == name) {
+ 				parser->push_warning(p_identifier, GDScriptWarning::SHADOWED_GLOBAL_IDENTIFIER, p_context, name, "built-in function");
+ 				return;
+@@ -6339,6 +6779,13 @@ GDScriptParser::DataType GDScriptAnalyzer::get_operation_type(Variant::Operator
+ 		return result;
+ 	}
+ 
++	{
++		GDScriptParser::DataType overloaded;
++		if (find_operator(p_operation, p_a, p_b, p_source, overloaded, r_valid)) {
++			return overloaded;
++		}
++	}
++
+ 	Variant::Type a_type = p_a.builtin_type;
+ 	Variant::Type b_type = p_b.builtin_type;
+ 
+diff --git a/modules/gdscript/gdscript_analyzer.h b/modules/gdscript/gdscript_analyzer.h
+index 7147e09..c13b8b3 100644
+--- a/modules/gdscript/gdscript_analyzer.h
++++ b/modules/gdscript/gdscript_analyzer.h
+@@ -99,6 +99,17 @@ class GDScriptAnalyzer {
+ 	void reduce_await(GDScriptParser::AwaitNode *p_await);
+ 	void reduce_binary_op(GDScriptParser::BinaryOpNode *p_binary_op);
+ 	void reduce_call(GDScriptParser::CallNode *p_call, bool p_is_await = false, bool p_is_root = false);
++	bool _has_gdscript_utility(const StringName &p_name) const;
++	bool _is_shadowed_cast(const StringName &p_name) const;
++	struct Overload {
++		GDScriptParser::ClassNode *owner = nullptr;
++		GDScriptParser::FunctionNode *function = nullptr;
++	};
++	void collect_overloads(GDScriptParser::ClassNode *p_class, const StringName &p_name, const GDScriptParser::Node *p_source, LocalVector<Overload> &r_overloads);
++	int score_overload(const GDScriptParser::FunctionNode *p_function, const GDScriptParser::CallNode *p_call, bool &r_uncertain);
++	void check_value_class(const GDScriptParser::ClassNode *p_class);
++	bool find_operator(Variant::Operator p_operation, const GDScriptParser::DataType &p_a, const GDScriptParser::DataType &p_b, const GDScriptParser::Node *p_source, GDScriptParser::DataType &r_type, bool &r_valid);
++	void check_access(const GDScriptParser::ClassNode *p_owner, const GDScriptParser::ClassNode::Member &p_member, const GDScriptParser::Node *p_source);
+ 	void reduce_cast(GDScriptParser::CastNode *p_cast);
+ 	void reduce_dictionary(GDScriptParser::DictionaryNode *p_dictionary);
+ 	void reduce_get_node(GDScriptParser::GetNodeNode *p_get_node);
+diff --git a/modules/gdscript/gdscript_cache.cpp b/modules/gdscript/gdscript_cache.cpp
+index 9d8d650..08f85c2 100644
+--- a/modules/gdscript/gdscript_cache.cpp
++++ b/modules/gdscript/gdscript_cache.cpp
+@@ -33,6 +33,7 @@
+ #include "gdscript.h"
+ #include "gdscript_analyzer.h"
+ #include "gdscript_compiler.h"
++#include "modules/gdscript/gdscript_plus.h"
+ #include "gdscript_parser.h"
+ 
+ #include "core/io/file_access.h"
+@@ -312,7 +313,11 @@ Ref<GDScript> GDScriptCache::get_shallow_script(const String &p_path, Error &r_e
+ 	const String remapped_path = ResourceLoader::path_remap(p_path);
+ 
+ 	Ref<GDScript> script;
+-	script.instantiate();
++	if (GDPlus::is_plus_path(p_path)) {
++		script = Ref<GDScript>(memnew(GDScriptPlus));
++	} else {
++		script.instantiate();
++	}
+ 
+ 	script->set_path_cache(p_path);
+ 	if (remapped_path.has_extension("gdc")) {
+diff --git a/modules/gdscript/gdscript_compiler.cpp b/modules/gdscript/gdscript_compiler.cpp
+index 4fd867f..027ce96 100644
+--- a/modules/gdscript/gdscript_compiler.cpp
++++ b/modules/gdscript/gdscript_compiler.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "gdscript_compiler.h"
++#include "modules/gdscript/gdscript_plus.h"
+ 
+ #include "gdscript.h"
+ #include "gdscript_analyzer.h"
+@@ -87,6 +88,45 @@ void GDScriptCompiler::_set_error(const String &p_error, const GDScriptParser::N
+ 	}
+ }
+ 
++// ParadoxWare: storing into a sized or struct slot goes through a function, by
++// way of a temporary so that the value itself is left alone.
++StringName GDScriptCompiler::_conversion(const GDScriptParser::DataType &p_type) {
++	// Only declared types convert: "var x = y" stays free to hold anything.
++	if (!p_type.is_hard_type()) {
++		return StringName();
++	}
++	if (p_type.sized != GDScriptSized::NONE) {
++		return GDScriptSized::name(p_type.sized);
++	}
++	return p_type.is_value_struct() ? SNAME("struct_copy") : StringName();
++}
++
++GDScriptCodeGenerator::Address GDScriptCompiler::_add_converted(CodeGen &codegen, const GDScriptParser::DataType &p_type) {
++	GDScriptDataType type;
++	if (p_type.sized != GDScriptSized::NONE) {
++		type.kind = GDScriptDataType::BUILTIN;
++		type.builtin_type = GDScriptSized::variant_type(p_type.sized);
++	}
++	return codegen.add_temporary(type);
++}
++
++void GDScriptCompiler::_write_converted(CodeGen &codegen, const GDScriptCodeGenerator::Address &p_target, const GDScriptCodeGenerator::Address &p_value, const GDScriptParser::DataType &p_type) {
++	GDScriptCodeGenerator::Address converted = _add_converted(codegen, p_type);
++	codegen.generator->write_call_gdscript_utility(converted, _conversion(p_type), { p_value });
++	codegen.generator->write_assign(p_target, converted);
++	codegen.generator->pop_temporary();
++}
++
++// A struct variable without a value starts as a new struct, not null.
++void GDScriptCompiler::_write_default_struct(CodeGen &codegen, const GDScriptCodeGenerator::Address &p_target, const GDScriptParser::DataType &p_type) {
++	const GDScriptDataType type = _gdtype_from_datatype(p_type, codegen.script);
++	const GDScriptCodeGenerator::Address script = codegen.add_constant(Ref<Script>(type.script_type));
++	GDScriptCodeGenerator::Address created = codegen.add_temporary();
++	codegen.generator->write_call(created, script, SNAME("new"), Vector<GDScriptCodeGenerator::Address>());
++	codegen.generator->write_assign(p_target, created);
++	codegen.generator->pop_temporary();
++}
++
+ GDScriptDataType GDScriptCompiler::_gdtype_from_datatype(const GDScriptParser::DataType &p_datatype, GDScript *p_owner, bool p_handle_metatype) {
+ 	// TODO: Remove the `p_datatype.is_coroutine` condition in the future?
+ 	if (!p_datatype.is_set() || !p_datatype.is_hard_type() || p_datatype.is_coroutine) {
+@@ -102,6 +142,7 @@ GDScriptDataType GDScriptCompiler::_gdtype_from_datatype(const GDScriptParser::D
+ 		case GDScriptParser::DataType::BUILTIN: {
+ 			result.kind = GDScriptDataType::BUILTIN;
+ 			result.builtin_type = p_datatype.builtin_type;
++			result.sized = p_datatype.sized;
+ 		} break;
+ 		case GDScriptParser::DataType::NATIVE: {
+ 			if (p_handle_metatype && p_datatype.is_meta_type) {
+@@ -446,7 +487,7 @@ GDScriptCodeGenerator::Address GDScriptCompiler::_parse_expression(CodeGen &code
+ 							res = Ref<GDScript>(main_script);
+ 						} else {
+ 							String global_class_path = ScriptServer::get_global_class_path(identifier);
+-							if (ResourceLoader::get_resource_type(global_class_path) == "GDScript") {
++							if (GDPlus::is_script_type(ResourceLoader::get_resource_type(global_class_path))) {
+ 								Error err = OK;
+ 								// Should not need to pass p_owner since analyzer will already have done it.
+ 								res = GDScriptCache::get_shallow_script(global_class_path, err);
+@@ -629,7 +670,7 @@ GDScriptCodeGenerator::Address GDScriptCompiler::_parse_expression(CodeGen &code
+ 			} else if (!call->is_super && call->callee->type == GDScriptParser::Node::IDENTIFIER && Variant::has_utility_function(call->function_name)) {
+ 				// Variant utility function.
+ 				gen->write_call_utility(result, call->function_name, arguments);
+-			} else if (!call->is_super && call->callee->type == GDScriptParser::Node::IDENTIFIER && GDScriptUtilityFunctions::function_exists(call->function_name)) {
++			} else if (!call->is_super && call->callee->type == GDScriptParser::Node::IDENTIFIER && GDScriptUtilityFunctions::function_exists(call->function_name) && (!GDPlus::is_plus_utility(call->function_name) || call->calls_cast)) {
+ 				// GDScript utility function.
+ 				gen->write_call_gdscript_utility(result, call->function_name, arguments);
+ 			} else {
+@@ -1159,10 +1200,19 @@ GDScriptCodeGenerator::Address GDScriptCompiler::_parse_expression(CodeGen &code
+ 				}
+ 
+ 				// Perform assignment.
++				const StringName conversion = _conversion(assignment->assignee->type_constraint);
++				GDScriptCodeGenerator::Address stored = assigned;
++				if (conversion != StringName()) {
++					stored = _add_converted(codegen, assignment->assignee->type_constraint);
++					gen->write_call_gdscript_utility(stored, conversion, { assigned });
++				}
+ 				if (subscript->is_attribute) {
+-					gen->write_set_named(prev_base, name, assigned);
++					gen->write_set_named(prev_base, name, stored);
+ 				} else {
+-					gen->write_set(prev_base, key, assigned);
++					gen->write_set(prev_base, key, stored);
++				}
++				if (conversion != StringName()) {
++					gen->pop_temporary();
+ 				}
+ 				if (key.mode == GDScriptCodeGenerator::Address::TEMPORARY) {
+ 					gen->pop_temporary();
+@@ -1361,6 +1411,14 @@ GDScriptCodeGenerator::Address GDScriptCompiler::_parse_expression(CodeGen &code
+ 					to_assign = assigned_value;
+ 				}
+ 
++				const StringName conversion = _conversion(assignment->assignee->type_constraint);
++				const GDScriptCodeGenerator::Address unconverted = to_assign;
++				if (conversion != StringName()) {
++					const GDScriptCodeGenerator::Address converted = _add_converted(codegen, assignment->assignee->type_constraint);
++					gen->write_call_gdscript_utility(converted, conversion, { to_assign });
++					to_assign = converted;
++				}
++
+ 				if (has_setter && !is_in_setter) {
+ 					// Call setter.
+ 					Vector<GDScriptCodeGenerator::Address> args;
+@@ -1376,6 +1434,8 @@ GDScriptCodeGenerator::Address GDScriptCompiler::_parse_expression(CodeGen &code
+ 					}
+ 					gen->write_set_static_variable(temp, static_var_class, static_var_index);
+ 					gen->pop_temporary();
++				} else if (is_member && codegen.class_node && codegen.class_node->has_layout()) {
++					gen->write_set_named(GDScriptCodeGenerator::Address(GDScriptCodeGenerator::Address::SELF), var_name, to_assign);
+ 				} else {
+ 					// Just assign.
+ 					if (assignment->use_conversion_assign) {
+@@ -1385,6 +1445,10 @@ GDScriptCodeGenerator::Address GDScriptCompiler::_parse_expression(CodeGen &code
+ 					}
+ 				}
+ 
++				if (conversion != StringName()) {
++					gen->pop_temporary();
++					to_assign = unconverted;
++				}
+ 				if (to_assign.mode == GDScriptCodeGenerator::Address::TEMPORARY) {
+ 					gen->pop_temporary(); // Pop assigned value or temp operation result.
+ 				}
+@@ -2100,6 +2164,9 @@ Error GDScriptCompiler::_parse_block(CodeGen &codegen, const GDScriptParser::Sui
+ 				}
+ 
+ 				gen->write_for(iterator, for_n->use_conversion_assign, range_call != nullptr);
++				if (_conversion(for_n->variable->type_constraint) != StringName()) {
++					_write_converted(codegen, iterator, iterator, for_n->variable->type_constraint);
++				}
+ 
+ 				// Loop variables must be cleared even when `break`/`continue` is used.
+ 				List<GDScriptCodeGenerator::Address> loop_locals = _add_block_locals(codegen, for_n->loop);
+@@ -2172,6 +2239,12 @@ Error GDScriptCompiler::_parse_block(CodeGen &codegen, const GDScriptParser::Sui
+ 				if (return_n->void_return) {
+ 					// Always return `null`, even if the expression is a call to a `void` function.
+ 					gen->write_return(codegen.add_constant(Variant()), false);
++				} else if (codegen.function_node && _conversion(codegen.function_node->return_type_constraint) != StringName()) {
++					const GDScriptParser::DataType &returned = codegen.function_node->return_type_constraint;
++					GDScriptCodeGenerator::Address narrowed = _add_converted(codegen, returned);
++					gen->write_call_gdscript_utility(narrowed, _conversion(returned), { return_value });
++					gen->write_return(narrowed, false);
++					gen->pop_temporary();
+ 				} else {
+ 					gen->write_return(return_value, return_n->use_conversion);
+ 				}
+@@ -2231,6 +2304,12 @@ Error GDScriptCompiler::_parse_block(CodeGen &codegen, const GDScriptParser::Sui
+ 					if (src_address.mode == GDScriptCodeGenerator::Address::TEMPORARY) {
+ 						codegen.generator->pop_temporary();
+ 					}
++					if (_conversion(lv->type_constraint) != StringName()) {
++						_write_converted(codegen, local, local, lv->type_constraint);
++					}
++					initialized = true;
++				} else if (lv->type_constraint.is_value_struct()) {
++					_write_default_struct(codegen, local, lv->type_constraint);
+ 					initialized = true;
+ 				} else if (local_type.kind == GDScriptDataType::BUILTIN || codegen.generator->is_local_dirty(local)) {
+ 					// Initialize with default for the type. Built-in types must always be cleared (they cannot be `null`).
+@@ -2452,6 +2531,12 @@ GDScriptFunction *GDScriptCompiler::_parse_function(Error &r_error, GDScript *p_
+ 				if (src_address.mode == GDScriptCodeGenerator::Address::TEMPORARY) {
+ 					codegen.generator->pop_temporary();
+ 				}
++				if (_conversion(field->type_constraint) != StringName()) {
++					_write_converted(codegen, dst_address, dst_address, field->type_constraint);
++				}
++			} else if (field->type_constraint.is_value_struct()) {
++				const GDScriptCodeGenerator::Address dst_address(GDScriptCodeGenerator::Address::MEMBER, codegen.script->member_indices[field->identifier->name].index, _gdtype_from_datatype(field->type_constraint, codegen.script));
++				_write_default_struct(codegen, dst_address, field->type_constraint);
+ 			}
+ 		}
+ 	}
+@@ -2476,6 +2561,14 @@ GDScriptFunction *GDScriptCompiler::_parse_function(Error &r_error, GDScript *p_
+ 			codegen.generator->end_parameters();
+ 		}
+ 
++		// ParadoxWare: callers pass any int or float; sized parameters narrow it.
++		for (const GDScriptParser::ParameterNode *parameter : p_func->parameters) {
++			if (_conversion(parameter->type_constraint) != StringName()) {
++				const GDScriptCodeGenerator::Address address = codegen.parameters[parameter->identifier->name];
++				_write_converted(codegen, address, address, parameter->type_constraint);
++			}
++		}
++
+ 		// No need to reset locals at the end of the function, the stack will be cleared anyway.
+ 		r_error = _parse_block(codegen, p_func->body, true, false);
+ 		if (r_error) {
+@@ -2522,8 +2615,13 @@ GDScriptFunction *GDScriptCompiler::_parse_function(Error &r_error, GDScript *p_
+ 
+ 	GDScriptFunction *gd_function = codegen.generator->write_end();
+ 
++	// ParadoxWare: a later function of the same name belongs to the first one.
++	const bool is_overload_of_listed = p_func && !p_for_lambda && p_script->member_functions.has(func_name);
++
+ 	if (is_initializer) {
+-		p_script->initializer = gd_function;
++		if (!is_overload_of_listed) {
++			p_script->initializer = gd_function;
++		}
+ 	} else if (is_implicit_initializer) {
+ 		p_script->implicit_initializer = gd_function;
+ 	} else if (is_implicit_ready) {
+@@ -2537,7 +2635,11 @@ GDScriptFunction *GDScriptCompiler::_parse_function(Error &r_error, GDScript *p_
+ 	gd_function->method_info = method_info;
+ 
+ 	if (!is_implicit_initializer && !is_implicit_ready && !p_for_lambda) {
+-		p_script->member_functions[func_name] = gd_function;
++		if (is_overload_of_listed) {
++			p_script->member_functions[func_name]->overloads.push_back(gd_function);
++		} else {
++			p_script->member_functions[func_name] = gd_function;
++		}
+ 	}
+ 
+ 	memdelete(codegen.generator);
+@@ -2589,7 +2691,11 @@ GDScriptFunction *GDScriptCompiler::_make_static_initializer(Error &r_error, GDS
+ 			if (field_type.builtin_type == Variant::ARRAY && field_type.has_container_element_type(0)) {
+ 				GDScriptCodeGenerator::Address temp = codegen.add_temporary(field_type);
+ 				codegen.generator->write_construct_typed_array(temp, field_type.get_container_element_type(0), Vector<GDScriptCodeGenerator::Address>());
+-				codegen.generator->write_set_static_variable(temp, class_addr, p_script->static_variables_indices[field->identifier->name].index);
++				if (_conversion(field->type_constraint) != StringName()) {
++				_write_converted(codegen, temp, temp, field->type_constraint);
++			}
++
++			codegen.generator->write_set_static_variable(temp, class_addr, p_script->static_variables_indices[field->identifier->name].index);
+ 				codegen.generator->pop_temporary();
+ 			} else if (field_type.builtin_type == Variant::DICTIONARY && field_type.has_container_element_types()) {
+ 				GDScriptCodeGenerator::Address temp = codegen.add_temporary(field_type);
+@@ -2638,6 +2744,11 @@ GDScriptFunction *GDScriptCompiler::_make_static_initializer(Error &r_error, GDS
+ 				codegen.generator->pop_temporary();
+ 			}
+ 
++			codegen.generator->write_set_static_variable(temp, class_addr, p_script->static_variables_indices[field->identifier->name].index);
++			codegen.generator->pop_temporary();
++		} else if (field->type_constraint.is_value_struct()) {
++			GDScriptCodeGenerator::Address temp = codegen.add_temporary(_gdtype_from_datatype(field->type_constraint, codegen.script));
++			_write_default_struct(codegen, temp, field->type_constraint);
+ 			codegen.generator->write_set_static_variable(temp, class_addr, p_script->static_variables_indices[field->identifier->name].index);
+ 			codegen.generator->pop_temporary();
+ 		}
+@@ -2699,6 +2810,27 @@ Error GDScriptCompiler::_parse_setter_getter(GDScript *p_script, const GDScriptP
+ // initializes method RPC info for its base classes first, then for itself, then for inner classes.
+ // WARNING: This function cannot initiate compilation of other classes, or it will result in
+ // cyclic dependency issues.
++// ParadoxWare: the size in bytes of a union or @packed struct.
++static int _layout_size(const GDScriptParser::ClassNode *p_class);
++
++static int _field_size(const GDScriptParser::DataType &p_type) {
++	if (p_type.sized != GDScriptSized::NONE) {
++		return GDScriptSized::size(p_type.sized);
++	}
++	return p_type.is_value_struct() ? _layout_size(p_type.class_type) : 8;
++}
++
++static int _layout_size(const GDScriptParser::ClassNode *p_class) {
++	int size = 0;
++	for (const GDScriptParser::ClassNode::Member &member : p_class->members) {
++		if (member.type == GDScriptParser::ClassNode::Member::VARIABLE && !member.variable->is_static) {
++			const int field = _field_size(member.variable->type_constraint);
++			size = p_class->value_kind == GDScriptParser::ClassNode::VALUE_UNION ? MAX(size, field) : size + field;
++		}
++	}
++	return size;
++}
++
+ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptParser::ClassNode *p_class, bool p_keep_state) {
+ 	if (parsed_classes.has(p_script)) {
+ 		return OK;
+@@ -2764,6 +2896,23 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
+ 	p_script->tool = parser->is_tool();
+ 	p_script->_is_abstract = p_class->is_abstract;
+ 
++	p_script->value_kind = GDScript::ValueKind(p_class->value_kind);
++	p_script->has_layout = p_class->has_layout();
++	p_script->byte_size = p_script->has_layout ? _layout_size(p_class) : 0;
++	p_script->fields.clear();
++
++	p_script->has_operators = false;
++	for (const GDScriptParser::ClassNode *c = p_class; c; c = c->base_type.class_type) {
++		for (const GDScriptParser::ClassNode::Member &member : c->members) {
++			if (member.type == GDScriptParser::ClassNode::Member::FUNCTION && String(member.function->identifier->name).begins_with("operator") && !String(member.function->identifier->name).is_valid_ascii_identifier()) {
++				p_script->has_operators = true;
++			}
++		}
++	}
++	if (p_script->has_operators || p_class->value_kind != GDScriptParser::ClassNode::VALUE_NONE) {
++		GDScript::operators_in_use.set();
++	}
++
+ 	if (p_script->local_name != StringName()) {
+ 		if (GDScriptAnalyzer::class_exists(p_script->local_name)) {
+ 			_set_error(vformat(R"(The class "%s" shadows a native class)", p_script->local_name), p_class);
+@@ -2915,6 +3064,21 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
+ 					minfo.index = p_script->member_indices.size();
+ 					p_script->member_indices[name] = minfo;
+ 					p_script->members.insert(name);
++					if (p_class->value_kind != GDScriptParser::ClassNode::VALUE_NONE) {
++						const GDScriptParser::DataType type = variable->type_constraint;
++						GDScript::Field field;
++						field.name = name;
++						field.index = minfo.index;
++						if (p_script->has_layout && !type.is_value_struct()) {
++							field.kind = type.sized != GDScriptSized::NONE ? type.sized : (type.builtin_type == Variant::FLOAT ? GDScriptSized::F64 : GDScriptSized::I64);
++						}
++						field.size = p_script->has_layout ? _field_size(type) : 0;
++						if (p_class->is_packed && !p_script->fields.is_empty()) {
++							const GDScript::Field &last = p_script->fields[p_script->fields.size() - 1];
++							field.offset = last.offset + last.size;
++						}
++						p_script->fields.push_back(field);
++					}
+ 				}
+ 
+ #ifdef TOOLS_ENABLED
+@@ -3023,6 +3187,9 @@ Error GDScriptCompiler::_compile_class(GDScript *p_script, const GDScriptParser:
+ 			if (err) {
+ 				return err;
+ 			}
++			if (p_class->has_overloads(function->identifier->name)) {
++				p_script->member_functions[function->identifier->name]->overloaded = true;
++			}
+ 		} else if (member.type == member.VARIABLE) {
+ 			const GDScriptParser::VariableNode *variable = member.variable;
+ 			if (variable->property == GDScriptParser::VariableNode::PROP_INLINE) {
+diff --git a/modules/gdscript/gdscript_compiler.h b/modules/gdscript/gdscript_compiler.h
+index ce832f2..52d2b62 100644
+--- a/modules/gdscript/gdscript_compiler.h
++++ b/modules/gdscript/gdscript_compiler.h
+@@ -144,6 +144,10 @@ class GDScriptCompiler {
+ 	bool _is_class_member_property(CodeGen &codegen, const StringName &p_name);
+ 	bool _is_class_member_property(GDScript *owner, const StringName &p_name);
+ 	bool _is_local_or_parameter(CodeGen &codegen, const StringName &p_name);
++	static StringName _conversion(const GDScriptParser::DataType &p_type);
++	static GDScriptCodeGenerator::Address _add_converted(CodeGen &codegen, const GDScriptParser::DataType &p_type);
++	static void _write_converted(CodeGen &codegen, const GDScriptCodeGenerator::Address &p_target, const GDScriptCodeGenerator::Address &p_value, const GDScriptParser::DataType &p_type);
++	void _write_default_struct(CodeGen &codegen, const GDScriptCodeGenerator::Address &p_target, const GDScriptParser::DataType &p_type);
+ 
+ 	void _set_error(const String &p_error, const GDScriptParser::Node *p_node);
+ 
+diff --git a/modules/gdscript/gdscript_editor.cpp b/modules/gdscript/gdscript_editor.cpp
+index 0fbea53..3911794 100644
+--- a/modules/gdscript/gdscript_editor.cpp
++++ b/modules/gdscript/gdscript_editor.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "gdscript.h"
++#include "modules/gdscript/gdscript_plus.h"
+ #include "gdscript_analyzer.h"
+ #include "gdscript_linter.h"
+ #include "gdscript_parser.h"
+@@ -1276,7 +1277,7 @@ static void _list_available_types(bool p_inherit_only, GDScriptParser::Completio
+ 	// Autoload singletons
+ 	for (const KeyValue<StringName, ProjectSettings::AutoloadInfo> &E : ProjectSettings::get_singleton()->get_autoload_list()) {
+ 		const ProjectSettings::AutoloadInfo &info = E.value;
+-		if (!info.is_singleton || !info.path.has_extension("gd")) {
++		if (!info.is_singleton || !GDPlus::is_script_path(info.path)) {
+ 			continue;
+ 		}
+ 		EditorLanguage::CompletionOption option(info.name, EditorLanguage::CompletionKind::CLASS, EditorLanguage::CompletionLocation::OTHER_USER_CODE);
+@@ -1847,7 +1848,7 @@ static GDScriptCompletionIdentifier _type_from_variant(const Variant &p_value, G
+ 			ci.type.native_type = scr->get_instance_base_type();
+ 			ci.type.kind = GDScriptParser::DataType::SCRIPT;
+ 
+-			if (scr->get_path().ends_with(".gd")) {
++			if (GDPlus::is_script_path(scr->get_path())) {
+ 				Ref<GDScriptParserRef> parser = p_context.parser->get_depended_parser_for(scr->get_path());
+ 				if (parser.is_valid() && parser->raise_status(GDScriptParserRef::INTERFACE_SOLVED) == OK) {
+ 					ci.type.type_source = GDScriptParser::DataType::ANNOTATED_EXPLICIT;
+@@ -2653,7 +2654,7 @@ static bool _guess_identifier_type(GDScriptParser::CompletionContext &p_context,
+ 	// Check global scripts.
+ 	if (ScriptServer::is_global_class(p_identifier->name)) {
+ 		String script = ScriptServer::get_global_class_path(p_identifier->name);
+-		if (script.to_lower().ends_with(".gd")) {
++		if (GDPlus::is_script_path(script.to_lower())) {
+ 			Ref<GDScriptParserRef> parser = p_context.parser->get_depended_parser_for(script);
+ 			if (parser.is_valid() && parser->raise_status(GDScriptParserRef::INTERFACE_SOLVED) == OK) {
+ 				r_type.type.type_source = GDScriptParser::DataType::ANNOTATED_EXPLICIT;
+@@ -4564,7 +4565,7 @@ static Error _lookup_symbol_from_base(const GDScriptParser::DataType &p_base, co
+ 					const ProjectSettings::AutoloadInfo &autoload = ProjectSettings::get_singleton()->get_autoload(p_symbol);
+ 					if (autoload.is_singleton) {
+ 						String scr_path = autoload.path;
+-						if (!scr_path.ends_with(".gd")) {
++						if (!GDPlus::is_script_path(scr_path)) {
+ 							// Not a script, try find the script anyway, may have some success.
+ 							scr_path = scr_path.get_basename() + ".gd";
+ 						}
+diff --git a/modules/gdscript/gdscript_function.cpp b/modules/gdscript/gdscript_function.cpp
+index d3d4875..68815e0 100644
+--- a/modules/gdscript/gdscript_function.cpp
++++ b/modules/gdscript/gdscript_function.cpp
+@@ -213,8 +213,64 @@ GDScriptFunction::GDScriptFunction() {
+ #endif
+ }
+ 
++// How well the values fit the parameters; negative when they do not.
++int GDScriptFunction::match_score(const Variant **p_args, int p_argcount) const {
++	if (p_argcount < _argument_count - _default_arg_count || (p_argcount > _argument_count && !is_vararg())) {
++		return -1;
++	}
++	int score = 1000 - MAX(0, _argument_count - p_argcount) - (is_vararg() ? 500 : 0);
++	for (int i = 0; i < MIN(p_argcount, _argument_count); i++) {
++		const GDScriptDataType &type = argument_types[i];
++		const Variant &value = *p_args[i];
++		if (!type.has_type()) {
++			score += 1;
++		} else if (type.kind == GDScriptDataType::BUILTIN && value.get_type() == type.builtin_type) {
++			score += 10000;
++		} else if (type.kind != GDScriptDataType::BUILTIN && type.is_type(value)) {
++			// The more derived of two classes wins.
++			score += value.get_type() == Variant::NIL ? 1000 : 5000;
++			for (StringName native = type.native_type; native != StringName(); native = ClassDB::get_parent_class(native)) {
++				score++;
++			}
++			for (const GDScript *script = Object::cast_to<GDScript>(type.script_type); script; script = script->get_base().ptr()) {
++				score += 100;
++			}
++		} else if (type.is_type(value, true)) {
++			score += 100;
++		} else {
++			return -1;
++		}
++	}
++	return score;
++}
++
++GDScriptFunction *GDScriptFunction::pick_overload(const Variant **p_args, int p_argcount) {
++	GDScriptFunction *best = nullptr;
++	int best_score = -1;
++	const int own = match_score(p_args, p_argcount);
++	if (own >= 0) {
++		best = this;
++		best_score = own;
++	}
++	for (GDScriptFunction *function : overloads) {
++		const int score = function->match_score(p_args, p_argcount);
++		if (score > best_score) {
++			best = function;
++			best_score = score;
++		}
++	}
++	return best;
++}
++
+ GDScriptFunction::~GDScriptFunction() {
+-	get_script()->member_functions.erase(name);
++	// An overload shares its name with the function that is listed.
++	HashMap<StringName, GDScriptFunction *>::Iterator listed = get_script()->member_functions.find(name);
++	if (listed && listed->value == this) {
++		get_script()->member_functions.remove(listed);
++	}
++	for (GDScriptFunction *function : overloads) {
++		memdelete(function);
++	}
+ 
+ 	for (int i = 0; i < lambdas.size(); i++) {
+ 		memdelete(lambdas[i]);
+diff --git a/modules/gdscript/gdscript_function.h b/modules/gdscript/gdscript_function.h
+index 4864112..c6c59c1 100644
+--- a/modules/gdscript/gdscript_function.h
++++ b/modules/gdscript/gdscript_function.h
+@@ -30,6 +30,8 @@
+ 
+ #pragma once
+ 
++#include "gdscript_sized.h"
++
+ #include "gdscript_utility_functions.h"
+ 
+ #include "core/object/ref_counted.h"
+@@ -58,6 +60,7 @@ public:
+ 	Kind kind = VARIANT;
+ 
+ 	Variant::Type builtin_type = Variant::NIL;
++	GDScriptSized::Kind sized = GDScriptSized::NONE;
+ 	StringName native_type;
+ 	Script *script_type = nullptr;
+ 	Ref<Script> script_type_ref;
+@@ -139,6 +142,7 @@ public:
+ 		script_type = p_other.script_type;
+ 		script_type_ref = p_other.script_type_ref;
+ 		container_element_types = p_other.container_element_types;
++		sized = p_other.sized;
+ 	}
+ 
+ 	GDScriptDataType(const GDScriptDataType &p_other) {
+@@ -481,6 +485,12 @@ public:
+ 	_FORCE_INLINE_ GDScript *get_script() const { return _script; }
+ 	_FORCE_INLINE_ bool is_static() const { return _static; }
+ 	_FORCE_INLINE_ bool is_vararg() const { return _vararg_index >= 0; }
++
++	// ParadoxWare: overloading. The first function of a name owns the others.
++	LocalVector<GDScriptFunction *> overloads;
++	bool overloaded = false; // Also true when only a base class has several signatures.
++	int match_score(const Variant **p_args, int p_argcount) const;
++	GDScriptFunction *pick_overload(const Variant **p_args, int p_argcount);
+ 	_FORCE_INLINE_ MethodInfo get_method_info() const { return method_info; }
+ 	_FORCE_INLINE_ int get_argument_count() const { return _argument_count; }
+ 	_FORCE_INLINE_ Variant get_rpc_config() const { return rpc_config; }
+diff --git a/modules/gdscript/gdscript_operators.h b/modules/gdscript/gdscript_operators.h
+new file mode 100644
+index 0000000..40d7ed6
+--- /dev/null
++++ b/modules/gdscript/gdscript_operators.h
+@@ -0,0 +1,76 @@
++// ParadoxWare: operator overloading. "func operator+(other)" declares a method
++// named "operator+", which the operator calls on its left operand.
++#pragma once
++
++#include "core/variant/variant.h"
++
++namespace GDScriptOperators {
++
++// The method an operator calls; nullptr when it cannot be overloaded.
++inline const char *method(Variant::Operator p_operator) {
++	switch (p_operator) {
++		case Variant::OP_EQUAL:
++			return "operator==";
++		case Variant::OP_NOT_EQUAL:
++			return "operator!=";
++		case Variant::OP_LESS:
++			return "operator<";
++		case Variant::OP_LESS_EQUAL:
++			return "operator<=";
++		case Variant::OP_GREATER:
++			return "operator>";
++		case Variant::OP_GREATER_EQUAL:
++			return "operator>=";
++		case Variant::OP_ADD:
++		case Variant::OP_POSITIVE:
++			return "operator+";
++		case Variant::OP_SUBTRACT:
++		case Variant::OP_NEGATE:
++			return "operator-";
++		case Variant::OP_MULTIPLY:
++			return "operator*";
++		case Variant::OP_DIVIDE:
++			return "operator/";
++		case Variant::OP_MODULE:
++			return "operator%";
++		case Variant::OP_POWER:
++			return "operator**";
++		case Variant::OP_SHIFT_LEFT:
++			return "operator<<";
++		case Variant::OP_SHIFT_RIGHT:
++			return "operator>>";
++		case Variant::OP_BIT_AND:
++			return "operator&";
++		case Variant::OP_BIT_OR:
++			return "operator|";
++		case Variant::OP_BIT_XOR:
++			return "operator^";
++		case Variant::OP_BIT_NEGATE:
++			return "operator~";
++		default:
++			return nullptr;
++	}
++}
++
++inline bool is_unary(Variant::Operator p_operator) {
++	return p_operator == Variant::OP_NEGATE || p_operator == Variant::OP_POSITIVE || p_operator == Variant::OP_BIT_NEGATE;
++}
++
++// What stands in for an operator that was not declared: "!=" is the opposite of
++// "==", and ">" asks the right operand for "<".
++inline Variant::Operator fallback(Variant::Operator p_operator, bool &r_swapped, bool &r_negated) {
++	r_swapped = p_operator == Variant::OP_GREATER || p_operator == Variant::OP_GREATER_EQUAL;
++	r_negated = p_operator == Variant::OP_NOT_EQUAL;
++	switch (p_operator) {
++		case Variant::OP_NOT_EQUAL:
++			return Variant::OP_EQUAL;
++		case Variant::OP_GREATER:
++			return Variant::OP_LESS;
++		case Variant::OP_GREATER_EQUAL:
++			return Variant::OP_LESS_EQUAL;
++		default:
++			return Variant::OP_MAX;
++	}
++}
++
++} // namespace GDScriptOperators
+diff --git a/modules/gdscript/gdscript_parser.cpp b/modules/gdscript/gdscript_parser.cpp
+index fab86a2..eebe42f 100644
+--- a/modules/gdscript/gdscript_parser.cpp
++++ b/modules/gdscript/gdscript_parser.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "gdscript_parser.h"
++#include "modules/gdscript/gdscript_plus.h"
+ 
+ #include "gdscript.h"
+ #include "gdscript_tokenizer_buffer.h"
+@@ -84,6 +85,9 @@ void GDScriptParser::cleanup() {
+ 
+ void GDScriptParser::get_annotation_list(List<MethodInfo> *r_annotations) const {
+ 	for (const KeyValue<StringName, AnnotationInfo> &E : valid_annotations) {
++		if (!is_plus && GDPlus::is_plus_annotation(E.key)) {
++			continue;
++		}
+ 		r_annotations->push_back(E.value.info);
+ 	}
+ }
+@@ -146,6 +150,12 @@ GDScriptParser::GDScriptParser() {
+ 		register_annotation(MethodInfo("@tool"), AnnotationInfo::SCRIPT, &GDScriptParser::tool_annotation);
+ 		register_annotation(MethodInfo("@icon", PropertyInfo(Variant::STRING, "icon_path")), AnnotationInfo::SCRIPT, &GDScriptParser::icon_annotation);
+ 		register_annotation(MethodInfo("@static_unload"), AnnotationInfo::SCRIPT, &GDScriptParser::static_unload_annotation);
++		// Access annotations.
++		for (const char *access : { "@public", "@protected", "@private" }) {
++			register_annotation(MethodInfo(access), AnnotationInfo::CLASS_LEVEL, &GDScriptParser::access_annotation);
++		}
++		register_annotation(MethodInfo("@packed"), AnnotationInfo::CLASS, &GDScriptParser::packed_annotation);
++		register_annotation(MethodInfo("@overload"), AnnotationInfo::FUNCTION, &GDScriptParser::overload_annotation);
+ 		register_annotation(MethodInfo("@abstract"), AnnotationInfo::SCRIPT | AnnotationInfo::CLASS | AnnotationInfo::FUNCTION, &GDScriptParser::abstract_annotation);
+ 		// Onready annotation.
+ 		register_annotation(MethodInfo("@onready"), AnnotationInfo::VARIABLE, &GDScriptParser::onready_annotation);
+@@ -446,7 +456,9 @@ void GDScriptParser::set_last_completion_call_arg(int p_argument) {
+ }
+ 
+ Error GDScriptParser::parse(const String &p_source_code, const String &p_script_path, bool p_for_completion, bool p_parse_body) {
++	const bool wanted_plus = is_plus; // Set by the caller for a script with no path.
+ 	clear();
++	is_plus = wanted_plus || GDPlus::is_plus_path(p_script_path);
+ 
+ 	String source = p_source_code;
+ 	int cursor_line = -1;
+@@ -538,6 +550,7 @@ Error GDScriptParser::parse(const String &p_source_code, const String &p_script_
+ }
+ 
+ Error GDScriptParser::parse_binary(const Vector<uint8_t> &p_binary, const String &p_script_path) {
++	is_plus = GDPlus::is_plus_path(p_script_path);
+ 	GDScriptTokenizerBuffer *buffer_tokenizer = memnew(GDScriptTokenizerBuffer);
+ 	Error err = buffer_tokenizer->set_code_buffer(p_binary);
+ 
+@@ -935,6 +948,10 @@ bool GDScriptParser::has_class(const GDScriptParser::ClassNode *p_class) const {
+ 	return false;
+ }
+ 
++GDScriptParser::ClassNode *GDScriptParser::parse_value_class(bool p_is_static) {
++	return parse_class(p_is_static);
++}
++
+ GDScriptParser::ClassNode *GDScriptParser::parse_class(bool p_is_static) {
+ 	ClassNode *n_class = alloc_node<ClassNode>();
+ 
+@@ -943,6 +960,8 @@ GDScriptParser::ClassNode *GDScriptParser::parse_class(bool p_is_static) {
+ 	ClassNode *previous_class = current_class;
+ 	current_class = n_class;
+ 	n_class->outer = previous_class;
++	n_class->value_kind = next_class_kind;
++	next_class_kind = ClassNode::VALUE_NONE;
+ 
+ 	if (consume(GDScriptTokenizer::Token::IDENTIFIER, R"(Expected identifier for the class name after "class".)")) {
+ 		n_class->identifier = parse_identifier();
+@@ -979,6 +998,10 @@ GDScriptParser::ClassNode *GDScriptParser::parse_class(bool p_is_static) {
+ 		end_statement("superclass");
+ 	}
+ 
++	if (n_class->value_kind != ClassNode::VALUE_NONE && n_class->extends_used) {
++		push_error(R"(A struct or union cannot use "extends".)");
++	}
++
+ 	parse_class_body(multiline);
+ 	complete_extents(n_class);
+ 
+@@ -1080,8 +1103,32 @@ void GDScriptParser::parse_class_member(T *(GDScriptParser::*p_parse_function)(b
+ 	int doc_comment_line = member->start_line - 1;
+ #endif // TOOLS_ENABLED
+ 
++	bool has_access = false;
+ 	for (AnnotationNode *&annotation : annotations) {
+ 		member->annotations.push_back(annotation);
++		// Set while parsing, so that other scripts see it at any stage of analysis.
++		const bool is_public = annotation->name == SNAME("@public");
++		const bool is_protected = annotation->name == SNAME("@protected");
++		if (is_public || is_protected || annotation->name == SNAME("@private")) {
++			if (has_access) {
++				push_error(R"(A member can only have one of "@public", "@protected" and "@private".)", annotation);
++			}
++			has_access = true;
++			member->access = is_public ? Node::ACCESS_PUBLIC : (is_protected ? Node::ACCESS_PROTECTED : Node::ACCESS_PRIVATE);
++		}
++		if constexpr (std::is_same_v<T, FunctionNode>) {
++			if (annotation->name == SNAME("@overload")) {
++				member->is_overload = true;
++			}
++		}
++		if constexpr (std::is_same_v<T, ClassNode>) {
++			if (annotation->name == SNAME("@packed")) {
++				if (member->value_kind != ClassNode::VALUE_STRUCT) {
++					push_error(R"("@packed" only applies to structs.)", annotation);
++				}
++				member->is_packed = true;
++			}
++		}
+ #ifdef TOOLS_ENABLED
+ 		if (annotation->start_line <= doc_comment_line) {
+ 			doc_comment_line = annotation->start_line - 1;
+@@ -1115,7 +1162,23 @@ void GDScriptParser::parse_class_member(T *(GDScriptParser::*p_parse_function)(b
+ 	if (member->identifier != nullptr) {
+ 		if (!((String)member->identifier->name).is_empty()) { // Enums may be unnamed.
+ 			if (current_class->members_indices.has(member->identifier->name)) {
+-				push_error(vformat(R"(%s "%s" has the same name as a previously declared %s.)", p_member_kind.capitalize(), member->identifier->name, current_class->get_member(member->identifier->name).get_type_name()), member->identifier);
++				bool overloads = false;
++				if constexpr (std::is_same_v<T, FunctionNode>) {
++					// Another function of the same name: an overload, checked once types are known.
++					const ClassNode::Member &first = current_class->get_member(member->identifier->name);
++					if (is_plus && first.type == ClassNode::Member::FUNCTION && first.function->is_static == member->is_static) {
++						FunctionNode *last = first.function;
++						while (last->next_overload) {
++							last = last->next_overload;
++						}
++						last->next_overload = member;
++						current_class->members.push_back(ClassNode::Member(member));
++						overloads = true;
++					}
++				}
++				if (!overloads) {
++					push_error(vformat(R"(%s "%s" has the same name as a previously declared %s.)", p_member_kind.capitalize(), member->identifier->name, current_class->get_member(member->identifier->name).get_type_name()), member->identifier);
++				}
+ 			} else {
+ 				current_class->add_member(member);
+ 			}
+@@ -1150,7 +1213,7 @@ void GDScriptParser::parse_class_body(bool p_is_multiline) {
+ 				parse_class_member(&GDScriptParser::parse_class, AnnotationInfo::CLASS, "class");
+ 				break;
+ 			case GDScriptTokenizer::Token::ENUM:
+-				parse_class_member(&GDScriptParser::parse_enum, AnnotationInfo::NONE, "enum");
++				parse_class_member(&GDScriptParser::parse_enum, is_plus ? AnnotationInfo::ENUM : AnnotationInfo::NONE, "enum");
+ 				break;
+ 			case GDScriptTokenizer::Token::STATIC: {
+ 				advance();
+@@ -1190,8 +1253,17 @@ void GDScriptParser::parse_class_body(bool p_is_multiline) {
+ 			case GDScriptTokenizer::Token::DEDENT:
+ 				class_end = true;
+ 				break;
++			case GDScriptTokenizer::Token::IDENTIFIER:
++				// ParadoxWare: "struct" and "union" are words only here, in .gdp files.
++				if (is_plus && token.type == GDScriptTokenizer::Token::IDENTIFIER && (token.get_identifier() == SNAME("struct") || token.get_identifier() == SNAME("union"))) {
++					const bool is_union = token.get_identifier() == SNAME("union");
++					next_class_kind = is_union ? ClassNode::VALUE_UNION : ClassNode::VALUE_STRUCT;
++					parse_class_member(&GDScriptParser::parse_value_class, AnnotationInfo::CLASS, is_union ? "union" : "struct");
++					break;
++				}
++				[[fallthrough]];
+ 			case GDScriptTokenizer::Token::LITERAL:
+-				if (parse_standalone_string()) {
++				if (token.type == GDScriptTokenizer::Token::LITERAL && parse_standalone_string()) {
+ 					break;
+ 				}
+ 				[[fallthrough]];
+@@ -1813,6 +1885,41 @@ GDScriptParser::FunctionNode *GDScriptParser::parse_function(bool p_is_static) {
+ 
+ 	function->identifier = parse_identifier();
+ 
++	// ParadoxWare: "operator" followed by an operator names an operator function.
++	bool is_operator = false;
++	if (is_plus && function->identifier->name == SNAME("operator")) {
++		const char *symbol = nullptr;
++		switch (current.type) {
++			case GDScriptTokenizer::Token::PLUS: symbol = "+"; break;
++			case GDScriptTokenizer::Token::MINUS: symbol = "-"; break;
++			case GDScriptTokenizer::Token::STAR: symbol = "*"; break;
++			case GDScriptTokenizer::Token::STAR_STAR: symbol = "**"; break;
++			case GDScriptTokenizer::Token::SLASH: symbol = "/"; break;
++			case GDScriptTokenizer::Token::PERCENT: symbol = "%"; break;
++			case GDScriptTokenizer::Token::EQUAL_EQUAL: symbol = "=="; break;
++			case GDScriptTokenizer::Token::BANG_EQUAL: symbol = "!="; break;
++			case GDScriptTokenizer::Token::LESS: symbol = "<"; break;
++			case GDScriptTokenizer::Token::LESS_EQUAL: symbol = "<="; break;
++			case GDScriptTokenizer::Token::GREATER: symbol = ">"; break;
++			case GDScriptTokenizer::Token::GREATER_EQUAL: symbol = ">="; break;
++			case GDScriptTokenizer::Token::LESS_LESS: symbol = "<<"; break;
++			case GDScriptTokenizer::Token::GREATER_GREATER: symbol = ">>"; break;
++			case GDScriptTokenizer::Token::AMPERSAND: symbol = "&"; break;
++			case GDScriptTokenizer::Token::PIPE: symbol = "|"; break;
++			case GDScriptTokenizer::Token::CARET: symbol = "^"; break;
++			case GDScriptTokenizer::Token::TILDE: symbol = "~"; break;
++			default: break;
++		}
++		if (symbol) {
++			advance();
++			function->identifier->name = String("operator") + symbol;
++			is_operator = true;
++			if (p_is_static) {
++				push_error(R"(Operator functions cannot be static.)");
++			}
++		}
++	}
++
+ 	SuiteNode *body = alloc_node<SuiteNode>();
+ 
+ 	SuiteNode *previous_suite = current_suite;
+@@ -1833,6 +1940,16 @@ GDScriptParser::FunctionNode *GDScriptParser::parse_function(bool p_is_static) {
+ 	function->min_local_doc_line = previous.end_line + 1;
+ #endif // TOOLS_ENABLED
+ 
++	if (is_operator) {
++		const StringName name = function->identifier->name;
++		const uint32_t count = function->parameters.size();
++		const bool may_be_unary = name == SNAME("operator+") || name == SNAME("operator-") || name == SNAME("operator~");
++		const bool may_be_binary = name != SNAME("operator~");
++		if (function->is_vararg() || !((count == 0 && may_be_unary) || (count == 1 && may_be_binary))) {
++			push_error(vformat(R"(Wrong number of parameters for "%s": it takes %s.)", name, !may_be_binary ? "none" : (may_be_unary ? "none or one" : "one")), function->identifier);
++		}
++	}
++
+ 	if (!has_body) {
+ 		// Abstract functions do not have a body.
+ 		end_statement("bodyless function declaration");
+@@ -1857,7 +1974,7 @@ GDScriptParser::AnnotationNode *GDScriptParser::parse_annotation(uint32_t p_vali
+ 
+ 	bool valid = true;
+ 
+-	if (!valid_annotations.has(annotation->name)) {
++	if (!valid_annotations.has(annotation->name) || (!is_plus && GDPlus::is_plus_annotation(annotation->name))) {
+ 		if (annotation->name == "@deprecated") {
+ 			push_error(R"("@deprecated" annotation does not exist. Use "## @deprecated: Reason here." instead.)");
+ 		} else if (annotation->name == "@experimental") {
+@@ -4501,6 +4618,43 @@ bool GDScriptParser::static_unload_annotation(AnnotationNode *p_annotation, Node
+ 	return true;
+ }
+ 
++bool GDScriptParser::ClassNode::inherits_function(const StringName &p_name) const {
++	for (const ClassNode *c = this; c; c = c->base_type.class_type) {
++		if (c->has_function(p_name)) {
++			return true;
++		}
++	}
++	return false;
++}
++
++bool GDScriptParser::ClassNode::has_overloads(const StringName &p_name) const {
++	for (const ClassNode *c = this; c; c = c->base_type.class_type) {
++		if (c->has_function(p_name)) {
++			const FunctionNode *function = c->members[c->members_indices[p_name]].function;
++			if (function->next_overload || function->is_overload) {
++				return true;
++			}
++		}
++	}
++	return false;
++}
++
++bool GDScriptParser::DataType::is_value_struct() const {
++	return kind == CLASS && !is_meta_type && class_type != nullptr && class_type->value_kind != ClassNode::VALUE_NONE;
++}
++
++bool GDScriptParser::packed_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class) {
++	return true; // Already stored on the struct by parse_class_member().
++}
++
++bool GDScriptParser::overload_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class) {
++	return true; // Already stored on the function by parse_class_member().
++}
++
++bool GDScriptParser::access_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class) {
++	return true; // Already stored on the member by parse_class_member().
++}
++
+ bool GDScriptParser::abstract_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class) {
+ 	// NOTE: Use `p_target`, **not** `p_class`, because when `p_target` is a class then `p_class` refers to the outer class.
+ 	if (p_target->type == Node::CLASS) {
+@@ -4812,6 +4966,15 @@ bool GDScriptParser::_export_annotations(AnnotationNode *p_annotation, Node *p_t
+ 				variable->export_info.type = export_type.builtin_type;
+ 				variable->export_info.hint = PROPERTY_HINT_NONE;
+ 				variable->export_info.hint_string = String();
++				{
++					// ParadoxWare: the Inspector keeps sized integers in their range.
++					int64_t low = 0;
++					int64_t high = 0;
++					if (GDScriptSized::range(export_type.sized, low, high)) {
++						variable->export_info.hint = PROPERTY_HINT_RANGE;
++						variable->export_info.hint_string = itos(low) + "," + itos(high) + ",1";
++					}
++				}
+ 				break;
+ 			case GDScriptParser::DataType::NATIVE:
+ 			case GDScriptParser::DataType::SCRIPT:
+@@ -5359,6 +5522,9 @@ String GDScriptParser::DataType::to_string() const {
+ 			if (builtin_type == Variant::DICTIONARY && has_container_element_types()) {
+ 				return vformat("Dictionary[%s, %s]", get_container_element_type_or_variant(0).to_string(), get_container_element_type_or_variant(1).to_string());
+ 			}
++			if (sized != GDScriptSized::NONE) {
++				return GDScriptSized::name(sized);
++			}
+ 			return Variant::get_type_name(builtin_type);
+ 		case NATIVE:
+ 			if (is_meta_type) {
+diff --git a/modules/gdscript/gdscript_parser.h b/modules/gdscript/gdscript_parser.h
+index a30902f..8ef85e7 100644
+--- a/modules/gdscript/gdscript_parser.h
++++ b/modules/gdscript/gdscript_parser.h
+@@ -31,6 +31,7 @@
+ #pragma once
+ 
+ #include "gdscript_cache.h"
++#include "gdscript_sized.h"
+ #include "gdscript_tokenizer.h"
+ 
+ #ifdef DEBUG_ENABLED
+@@ -129,6 +130,7 @@ public:
+ 		bool is_coroutine = false; // For function calls.
+ 
+ 		Variant::Type builtin_type = Variant::NIL;
++		GDScriptSized::Kind sized = GDScriptSized::NONE; // int8, uint32, float32...
+ 		StringName native_type;
+ 		StringName enum_type; // Enum name or the value name in an enum.
+ 		Ref<Script> script_type;
+@@ -205,6 +207,9 @@ public:
+ 
+ 		bool can_reference(const DataType &p_other) const;
+ 
++		// ParadoxWare: an instance of a struct or union, which is stored by value.
++		bool is_value_struct() const;
++
+ 		bool operator==(const DataType &p_other) const {
+ 			if (type_source == UNDETECTED || p_other.type_source == UNDETECTED) {
+ 				return true; // Can be considered equal for parsing purposes.
+@@ -250,6 +255,7 @@ public:
+ 			is_meta_type = p_other.is_meta_type;
+ 			is_pseudo_type = p_other.is_pseudo_type;
+ 			is_coroutine = p_other.is_coroutine;
++			sized = p_other.sized;
+ 			builtin_type = p_other.builtin_type;
+ 			native_type = p_other.native_type;
+ 			enum_type = p_other.enum_type;
+@@ -359,6 +365,13 @@ public:
+ 		int end_column = -1;
+ 		Node *next = nullptr;
+ 		List<AnnotationNode *> annotations;
++		// ParadoxWare: @private / @protected on class members.
++		enum Access : uint8_t {
++			ACCESS_PUBLIC,
++			ACCESS_PROTECTED,
++			ACCESS_PRIVATE,
++		};
++		Access access = ACCESS_PUBLIC;
+ 
+ 		virtual bool is_expression() const { return false; }
+ 
+@@ -520,6 +533,7 @@ public:
+ 		StringName function_name;
+ 		bool is_super = false;
+ 		bool is_static = false;
++		bool calls_cast = false; // Resolved to uint8() or another function of .gdp files.
+ 
+ 		CallNode() {
+ 			type = CALL;
+@@ -802,6 +816,11 @@ public:
+ 		Member get_member(const StringName &p_name) const {
+ 			return members[members_indices[p_name]];
+ 		}
++		// ParadoxWare: whether this class or a base declares a function of the name,
++		// and whether a call by that name has to choose between signatures.
++		bool inherits_function(const StringName &p_name) const;
++		bool has_overloads(const StringName &p_name) const;
++
+ 		bool has_member(const StringName &p_name) const {
+ 			return members_indices.has(p_name);
+ 		}
+@@ -824,6 +843,18 @@ public:
+ 			members.push_back(Member(p_annotation_node));
+ 		}
+ 
++		// ParadoxWare: "struct" and "union" are classes whose values are copied.
++		enum ValueKind {
++			VALUE_NONE,
++			VALUE_STRUCT,
++			VALUE_UNION,
++		};
++		ValueKind value_kind = VALUE_NONE;
++		bool is_packed = false;
++
++		// Unions and @packed structs have a fixed byte layout.
++		bool has_layout() const { return value_kind == VALUE_UNION || is_packed; }
++
+ 		ClassNode() {
+ 			type = CLASS;
+ 		}
+@@ -904,6 +935,10 @@ public:
+ 		bool resolved_signature = false;
+ 		bool resolved_body = false;
+ 
++		// ParadoxWare: overloading. Functions of one class sharing a name are a chain.
++		FunctionNode *next_overload = nullptr;
++		bool is_overload = false; // Marked @overload: adds a signature to an inherited name.
++
+ 		_FORCE_INLINE_ bool is_vararg() const { return rest_parameter != nullptr; }
+ 
+ 		FunctionNode() {
+@@ -1459,7 +1494,8 @@ private:
+ 			FUNCTION = 1 << 5,
+ 			STATEMENT = 1 << 6,
+ 			STANDALONE = 1 << 7,
+-			CLASS_LEVEL = CLASS | VARIABLE | CONSTANT | SIGNAL | FUNCTION,
++			ENUM = 1 << 8,
++			CLASS_LEVEL = CLASS | VARIABLE | CONSTANT | SIGNAL | FUNCTION | ENUM,
+ 		};
+ 		uint32_t target_kind = 0; // Flags.
+ 		AnnotationAction apply = nullptr;
+@@ -1594,6 +1630,8 @@ private:
+ 
+ 	// Main blocks.
+ 	void parse_program();
++	ClassNode::ValueKind next_class_kind = ClassNode::VALUE_NONE;
++	ClassNode *parse_value_class(bool p_is_static);
+ 	ClassNode *parse_class(bool p_is_static);
+ 	void parse_class_name();
+ 	void parse_extends();
+@@ -1614,6 +1652,9 @@ private:
+ 	bool tool_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
+ 	bool icon_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
+ 	bool static_unload_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
++	bool packed_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
++	bool overload_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
++	bool access_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
+ 	bool abstract_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
+ 	bool onready_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
+ 	template <PropertyHint t_hint, Variant::Type t_type>
+@@ -1685,6 +1726,8 @@ private:
+ #endif // TOOLS_ENABLED
+ 
+ public:
++	bool is_plus = false; // Parsing a .gdp file.
++
+ 	Error parse(const String &p_source_code, const String &p_script_path, bool p_for_completion, bool p_parse_body = true);
+ 	Error parse_binary(const Vector<uint8_t> &p_binary, const String &p_script_path);
+ 	ClassNode *get_tree() const { return head; }
+diff --git a/modules/gdscript/gdscript_plus.h b/modules/gdscript/gdscript_plus.h
+new file mode 100644
+index 0000000..9a7528a
+--- /dev/null
++++ b/modules/gdscript/gdscript_plus.h
+@@ -0,0 +1,34 @@
++// ParadoxWare: GDScript++ lives in ".gdp" files. A ".gd" file is read exactly as
++// official Godot reads it; everything added here is switched on by the name.
++#pragma once
++
++#include "gdscript_sized.h"
++
++#include "core/string/ustring.h"
++
++namespace GDPlus {
++
++inline bool is_plus_path(const String &p_path) {
++	return p_path.has_extension("gdp");
++}
++
++// Either kind of GDScript file.
++inline bool is_script_path(const String &p_path) {
++	return p_path.has_extension("gd") || p_path.has_extension("gdp");
++}
++
++// The resource types of the two.
++inline bool is_script_type(const String &p_type) {
++	return p_type == "GDScript" || p_type == "GDScriptPlus";
++}
++
++// Built-in functions that only .gdp files have.
++inline bool is_plus_utility(const StringName &p_name) {
++	return GDScriptSized::find(p_name) != GDScriptSized::NONE || p_name == SNAME("struct_copy");
++}
++
++inline bool is_plus_annotation(const StringName &p_name) {
++	return p_name == SNAME("@public") || p_name == SNAME("@protected") || p_name == SNAME("@private") || p_name == SNAME("@overload") || p_name == SNAME("@packed");
++}
++
++} // namespace GDPlus
+diff --git a/modules/gdscript/gdscript_resource_format.cpp b/modules/gdscript/gdscript_resource_format.cpp
+index 70d3506..3f32335 100644
+--- a/modules/gdscript/gdscript_resource_format.cpp
++++ b/modules/gdscript/gdscript_resource_format.cpp
+@@ -32,6 +32,7 @@
+ 
+ #include "gdscript_cache.h"
+ #include "gdscript_parser.h"
++#include "modules/gdscript/gdscript_plus.h"
+ 
+ #include "core/io/file_access.h"
+ #include "core/object/class_db.h"
+@@ -60,15 +61,19 @@ Ref<Resource> ResourceFormatLoaderGDScript::load(const String &p_path, const Str
+ 
+ void ResourceFormatLoaderGDScript::get_recognized_extensions(List<String> *p_extensions) const {
+ 	p_extensions->push_back("gd");
++	p_extensions->push_back("gdp");
+ 	p_extensions->push_back("gdc");
+ }
+ 
+ bool ResourceFormatLoaderGDScript::handles_type(const String &p_type) const {
+-	return (p_type == "Script" || p_type == "GDScript");
++	return (p_type == "Script" || GDPlus::is_script_type(p_type));
+ }
+ 
+ String ResourceFormatLoaderGDScript::get_resource_type(const String &p_path) const {
+ 	String el = p_path.get_extension().to_lower();
++	if (el == "gdp") {
++		return "GDScriptPlus";
++	}
+ 	if (el == "gd" || el == "gdc") {
+ 		return "GDScript";
+ 	}
+@@ -178,8 +183,11 @@ Error ResourceFormatSaverGDScript::save(const Ref<Resource> &p_resource, const S
+ }
+ 
+ void ResourceFormatSaverGDScript::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
+-	if (Object::cast_to<GDScript>(*p_resource)) {
++	if (Object::cast_to<GDScriptPlus>(*p_resource)) {
++		p_extensions->push_back("gdp");
++	} else if (Object::cast_to<GDScript>(*p_resource)) {
+ 		p_extensions->push_back("gd");
++		p_extensions->push_back("gdp");
+ 	}
+ }
+ 
+diff --git a/modules/gdscript/gdscript_sized.h b/modules/gdscript/gdscript_sized.h
+new file mode 100644
+index 0000000..ed82055
+--- /dev/null
++++ b/modules/gdscript/gdscript_sized.h
+@@ -0,0 +1,114 @@
++// ParadoxWare: sized number types (int8 ... uint64, float32, float64).
++//
++// Values live in the ordinary 64-bit int and float. A type here says how a value
++// is narrowed when it is stored in a slot declared with it: integers wrap as in
++// C, float32 rounds to single precision. The same names are functions that cast.
++#pragma once
++
++#include "core/variant/variant.h"
++
++namespace GDScriptSized {
++
++enum Kind : uint8_t {
++	NONE,
++	I8,
++	I16,
++	I32,
++	I64,
++	U8,
++	U16,
++	U32,
++	U64, // All 64 bits are kept, but compares and prints as signed above 2^63.
++	F32,
++	F64,
++	KIND_MAX,
++};
++
++inline const char *name(Kind p_kind) {
++	static const char *names[KIND_MAX] = { "", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float32", "float64" };
++	return names[p_kind];
++}
++
++inline Kind find(const StringName &p_name) {
++	for (int i = I8; i < KIND_MAX; i++) {
++		if (p_name == name(Kind(i))) {
++			return Kind(i);
++		}
++	}
++	return NONE;
++}
++
++inline bool is_float(Kind p_kind) {
++	return p_kind == F32 || p_kind == F64;
++}
++
++inline Variant::Type variant_type(Kind p_kind) {
++	return is_float(p_kind) ? Variant::FLOAT : Variant::INT;
++}
++
++inline int size(Kind p_kind) {
++	static const int sizes[KIND_MAX] = { 0, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8 };
++	return sizes[p_kind];
++}
++
++// The range of the integer types that fit a 64-bit signed int; false for others.
++inline bool range(Kind p_kind, int64_t &r_min, int64_t &r_max) {
++	switch (p_kind) {
++		case I8:
++			r_min = INT8_MIN;
++			r_max = INT8_MAX;
++			return true;
++		case I16:
++			r_min = INT16_MIN;
++			r_max = INT16_MAX;
++			return true;
++		case I32:
++			r_min = INT32_MIN;
++			r_max = INT32_MAX;
++			return true;
++		case U8:
++			r_min = 0;
++			r_max = UINT8_MAX;
++			return true;
++		case U16:
++			r_min = 0;
++			r_max = UINT16_MAX;
++			return true;
++		case U32:
++			r_min = 0;
++			r_max = UINT32_MAX;
++			return true;
++		default:
++			return false;
++	}
++}
++
++// Anything that is not a number is returned as it is, for the type check to see.
++inline Variant narrow(const Variant &p_value, Kind p_kind) {
++	if (p_value.get_type() != Variant::INT && p_value.get_type() != Variant::FLOAT && p_value.get_type() != Variant::BOOL) {
++		return p_value;
++	}
++	if (is_float(p_kind)) {
++		const double value = p_value;
++		return p_kind == F32 ? double(float(value)) : value;
++	}
++	const int64_t value = p_value;
++	switch (p_kind) {
++		case I8:
++			return int64_t(int8_t(value));
++		case I16:
++			return int64_t(int16_t(value));
++		case I32:
++			return int64_t(int32_t(value));
++		case U8:
++			return int64_t(uint8_t(value));
++		case U16:
++			return int64_t(uint16_t(value));
++		case U32:
++			return int64_t(uint32_t(value));
++		default:
++			return value;
++	}
++}
++
++} // namespace GDScriptSized
+diff --git a/modules/gdscript/gdscript_utility_functions.cpp b/modules/gdscript/gdscript_utility_functions.cpp
+index 3de2a4c..1b72830 100644
+--- a/modules/gdscript/gdscript_utility_functions.cpp
++++ b/modules/gdscript/gdscript_utility_functions.cpp
+@@ -117,6 +117,31 @@ struct GDScriptUtilityFunctionsDefinitions {
+ 	}
+ #endif // DISABLE_DEPRECATED
+ 
++#define SIZED_CAST(m_name, m_kind)                                                             \
++	static inline void m_name(Variant *r_ret, const Variant **p_args, int p_arg_count, Callable::CallError &r_error) { \
++		DEBUG_VALIDATE_ARG_COUNT(1, 1);                                                          \
++		const Variant value = *p_args[0];                                                        \
++		*r_ret = GDScriptSized::narrow(value, GDScriptSized::m_kind);                            \
++	}
++	SIZED_CAST(int8, I8)
++	SIZED_CAST(int16, I16)
++	SIZED_CAST(int32, I32)
++	SIZED_CAST(int64, I64)
++	SIZED_CAST(uint8, U8)
++	SIZED_CAST(uint16, U16)
++	SIZED_CAST(uint32, U32)
++	SIZED_CAST(uint64, U64)
++	SIZED_CAST(float32, F32)
++	SIZED_CAST(float64, F64)
++#undef SIZED_CAST
++
++	// ParadoxWare: what storing a struct in a typed slot does.
++	static inline void struct_copy(Variant *r_ret, const Variant **p_args, int p_arg_count, Callable::CallError &r_error) {
++		DEBUG_VALIDATE_ARG_COUNT(1, 1);
++		const Variant value = *p_args[0];
++		*r_ret = GDScript::copy_value(value);
++	}
++
+ 	static inline void _char(Variant *r_ret, const Variant **p_args, int p_arg_count, Callable::CallError &r_error) {
+ 		DEBUG_VALIDATE_ARG_COUNT(1, 1);
+ 		DEBUG_VALIDATE_ARG_TYPE(0, Variant::INT);
+@@ -572,6 +597,17 @@ void GDScriptUtilityFunctions::register_functions() {
+ 	/* clang-format off */
+ #ifndef DISABLE_DEPRECATED
+ 	REGISTER_FUNC( convert,        true,  RETVAR,             ARGS( ARGVAR("what"), ARGTYPE("type") ), false, varray(     ));
++	REGISTER_FUNC( struct_copy,    false, RETVAR,             ARGS( ARGVAR("value")                 ), false, varray(     ));
++	REGISTER_FUNC( int8,           true,  RET(INT),           ARGS( ARGVAR("what")                  ), false, varray(     ));
++	REGISTER_FUNC( int16,          true,  RET(INT),           ARGS( ARGVAR("what")                  ), false, varray(     ));
++	REGISTER_FUNC( int32,          true,  RET(INT),           ARGS( ARGVAR("what")                  ), false, varray(     ));
++	REGISTER_FUNC( int64,          true,  RET(INT),           ARGS( ARGVAR("what")                  ), false, varray(     ));
++	REGISTER_FUNC( uint8,          true,  RET(INT),           ARGS( ARGVAR("what")                  ), false, varray(     ));
++	REGISTER_FUNC( uint16,         true,  RET(INT),           ARGS( ARGVAR("what")                  ), false, varray(     ));
++	REGISTER_FUNC( uint32,         true,  RET(INT),           ARGS( ARGVAR("what")                  ), false, varray(     ));
++	REGISTER_FUNC( uint64,         true,  RET(INT),           ARGS( ARGVAR("what")                  ), false, varray(     ));
++	REGISTER_FUNC( float32,        true,  RET(FLOAT),         ARGS( ARGVAR("what")                  ), false, varray(     ));
++	REGISTER_FUNC( float64,        true,  RET(FLOAT),         ARGS( ARGVAR("what")                  ), false, varray(     ));
+ 	REGISTER_FUNC( type_exists,    true,  RET(BOOL),          ARGS( ARG("type", STRING_NAME)        ), false, varray(     ));
+ #endif // DISABLE_DEPRECATED
+ 	REGISTER_FUNC( _char,          true,  RET(STRING),        ARGS( ARG("code", INT)                ), false, varray(     ));
+diff --git a/modules/gdscript/gdscript_vm.cpp b/modules/gdscript/gdscript_vm.cpp
+index d765ef5..e588d5c 100644
+--- a/modules/gdscript/gdscript_vm.cpp
++++ b/modules/gdscript/gdscript_vm.cpp
+@@ -732,6 +732,23 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 				GET_VARIANT_PTR(a, 0);
+ 				GET_VARIANT_PTR(b, 1);
+ 				GET_VARIANT_PTR(dst, 2);
++
++				// ParadoxWare: an object with operator functions answers for itself.
++				if (unlikely(GDScript::operators_in_use.is_set() && (a->get_type() == Variant::OBJECT || b->get_type() == Variant::OBJECT))) {
++					// Nothing here may own memory: DISPATCH_OPCODE skips destructors.
++					Callable::CallError operator_error;
++					if (GDScript::call_operator(op, *a, *b, *dst, operator_error)) {
++						if (operator_error.error != Callable::CallError::CALL_OK) {
++#ifdef DEBUG_ENABLED
++							err_text = "Error calling the operator function for '" + Variant::get_operator_name(op) + "'.";
++#endif
++							OPCODE_BREAK;
++						}
++						ip += 7 + _pointer_size;
++						DISPATCH_OPCODE;
++					}
++				}
++
+ 				// Compute signatures (types of operands) so it can be optimized when matching.
+ 				uint32_t op_signature = _code_ptr[ip + 5];
+ 				uint32_t actual_signature = (a->get_type() << 8) | (b->get_type());
+@@ -2512,19 +2529,15 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+ 
+ 				const GDScript *gds = _script;
+ 
+-				HashMap<StringName, GDScriptFunction *>::ConstIterator E;
+-				while (gds->base.ptr()) {
+-					gds = gds->base.ptr();
+-					E = gds->member_functions.find(*methodname);
+-					if (E) {
+-						break;
+-					}
++				GDScriptFunction *super_function = GDScript::find_method(gds->base.ptr(), *methodname, (const Variant **)argptrs, argc);
++				while (!super_function && gds->base.ptr()) {
++					gds = gds->base.ptr(); // The native class is kept by the root script.
+ 				}
+ 
+ 				Callable::CallError err;
+ 
+-				if (E) {
+-					*dst = E->value->call(p_instance, (const Variant **)argptrs, argc, err);
++				if (super_function) {
++					*dst = super_function->call(p_instance, (const Variant **)argptrs, argc, err);
+ 				} else if (gds->native.ptr()) {
+ 					if (*methodname != GDScriptLanguage::get_singleton()->strings._init) {
+ 						const MethodBind *mb = ClassDB::get_method(gds->native->get_name(), *methodname);
+diff --git a/modules/gdscript/icons/GDScriptPlus.svg b/modules/gdscript/icons/GDScriptPlus.svg
+new file mode 100644
+index 0000000..da82203
+--- /dev/null
++++ b/modules/gdscript/icons/GDScriptPlus.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#e0e0e0" d="m7 1-.564 2.258a4.91 4.91 0 0 0-.69.28L3.758 2.343 2.344 3.758l1.195 1.994-.285.685L1 7v2h5.27a2 2 0 1 1 3.46 0H15V7l-2.258-.565a5.007 5.007 0 0 0-.28-.687l1.194-1.99-1.414-1.414-1.994 1.195a4.998 4.998 0 0 0-.686-.285L9 1z"/><path fill="#5fb2ff" d="M3 10h2v2h2v2H5v2H3v-2H1v-2h2zm8 0h2v2h2v2h-2v2h-2v-2H9v-2h2z"/></svg>
+diff --git a/modules/gdscript/language_server/gdscript_language_protocol.cpp b/modules/gdscript/language_server/gdscript_language_protocol.cpp
+index 4d906bd..3ec6501 100644
+--- a/modules/gdscript/language_server/gdscript_language_protocol.cpp
++++ b/modules/gdscript/language_server/gdscript_language_protocol.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "gdscript_language_protocol.h"
++#include "modules/gdscript/gdscript_plus.h"
+ 
+ #include "godot_lsp.h"
+ 
+@@ -390,7 +391,7 @@ ExtendGDScriptParser *GDScriptLanguageProtocol::LSPeer::parse_script(const Strin
+ 	String content;
+ 	const LSP::TextDocumentItem *document = managed_files.getptr(p_path);
+ 	if (document == nullptr) {
+-		if (!p_path.has_extension("gd")) {
++		if (!GDPlus::is_script_path(p_path)) {
+ 			return nullptr;
+ 		}
+ 		Error err;
+diff --git a/modules/gdscript/language_server/gdscript_workspace.cpp b/modules/gdscript/language_server/gdscript_workspace.cpp
+index c9900c2..f57b050 100644
+--- a/modules/gdscript/language_server/gdscript_workspace.cpp
++++ b/modules/gdscript/language_server/gdscript_workspace.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "gdscript_workspace.h"
++#include "modules/gdscript/gdscript_plus.h"
+ 
+ #include "../editor/gdscript_editor_language.h"
+ #include "../gdscript.h"
+@@ -222,7 +223,7 @@ void GDScriptWorkspace::list_script_files(const String &p_root_dir, List<String>
+ 	while (file_name.length()) {
+ 		if (dir->current_is_dir() && file_name != "." && file_name != ".." && file_name != "./") {
+ 			list_script_files(p_root_dir.path_join(file_name), r_files);
+-		} else if (file_name.ends_with(".gd")) {
++		} else if (GDPlus::is_script_path(file_name)) {
+ 			String script_file = p_root_dir.path_join(file_name);
+ 			r_files.push_back(script_file);
+ 		}
+diff --git a/modules/gdscript/register_types.cpp b/modules/gdscript/register_types.cpp
+index d1ed8f9..89fda66 100644
+--- a/modules/gdscript/register_types.cpp
++++ b/modules/gdscript/register_types.cpp
+@@ -138,6 +138,7 @@ static void _editor_init() {
+ void initialize_gdscript_module(ModuleInitializationLevel p_level) {
+ 	if (p_level == MODULE_INITIALIZATION_LEVEL_SERVERS) {
+ 		GDREGISTER_CLASS(GDScript);
++		GDREGISTER_CLASS(GDScriptPlus);
+ 		GDREGISTER_INTERNAL_CLASS(GDScriptFunctionState);
+ 
+ 		script_language_gd = memnew(GDScriptLanguage);
+diff --git a/modules/visual_shader/editor/visual_shader_editor_plugin.cpp b/modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+index 90b0f07..96e906b 100644
+--- a/modules/visual_shader/editor/visual_shader_editor_plugin.cpp
++++ b/modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+@@ -7562,7 +7562,7 @@ void VisualShaderEditor::drop_data_fw(const Point2 &p_point, const Variant &p_da
+ 				PackedStringArray arr = d["files"];
+ 				for (int i = 0; i < arr.size(); i++) {
+ 					String type = ResourceLoader::get_resource_type(arr[i]);
+-					if (type == "GDScript") {
++					if (type == "GDScript" || type == "GDScriptPlus") {
+ 						Ref<Script> scr = ResourceLoader::load(arr[i]);
+ 						if (scr->get_instance_base_type() == "VisualShaderNodeCustom") {
+ 							saved_node_pos = p_point + Vector2(0, i * 250 * EDSCALE);

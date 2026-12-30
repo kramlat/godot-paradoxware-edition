@@ -1,0 +1,50 @@
+extends "res://test_case.gd"
+
+const Shapes := preload("res://lib/shapes.gdp")
+
+
+class Child extends Shapes:
+	func peek() -> int:
+		return family
+
+	@overload func name_of(value: Array) -> String:
+		return "array"
+
+
+func run() -> bool:
+	var a := Shapes.Point.new(1, 2)
+	var b := a
+	b.x = 9
+	check("struct from another file is copied", a.x, 1)
+	check("its operator", (a + b).x, 10)
+	var shapes := Shapes.new()
+	shapes.origin = a
+	shapes.origin.x = 40
+	check("copied into a member", a.x, 1)
+	shapes.level = 260
+	check("sized member", shapes.level, 4)
+	check("sized constant", Shapes.LIMIT, 44)
+	check("sized parameter and return", Shapes.half(258), 1)
+	check("overload by int", shapes.name_of(1), "int")
+	check("overload by string", shapes.name_of("a"), "string")
+	var word := Shapes.Word.new()
+	word.pair.high = 1
+	check("union", word.value, 65536)
+	var child := Child.new()
+	check("protected from a subclass in another file", child.peek(), 2)
+	check("inherited overload", child.name_of(1), "int")
+	check("added overload", child.name_of([]), "array")
+	child.level = 256 + 7
+	check("inherited sized member", child.level, 7)
+	check("private from outside", rejected("const S = preload(\"res://lib/shapes.gdp\")\nfunc f(): print(S.new().secret)"), true)
+	check("protected from outside", rejected("const S = preload(\"res://lib/shapes.gdp\")\nfunc f(): print(S.new().family)"), true)
+	check("private from a subclass", rejected("class C extends \"res://lib/shapes.gdp\":\n\tfunc f(): print(secret)"), true)
+
+	var points: Array[Shapes.Point] = []
+	points.append(a)
+	points[0].x = 5
+	check("append() shares", a.x, 5)
+	points[0] = a
+	points[0].x = 6
+	check("assigning an element copies", a.x, 5)
+	return true

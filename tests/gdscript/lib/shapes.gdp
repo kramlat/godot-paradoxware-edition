@@ -1,0 +1,39 @@
+# Declarations for cross_script.gd to use from another file.
+extends RefCounted
+
+struct Point:
+	var x: int
+	var y: int
+
+	func operator+(other: Point) -> Point:
+		return Point.new(x + other.x, y + other.y)
+
+
+@packed struct Pair:
+	var low: uint16
+	var high: uint16
+
+
+union Word:
+	var value: uint32
+	var pair: Pair
+
+
+const LIMIT: uint8 = 300
+
+@private var secret := 1
+@protected var family := 2
+var level: uint8
+var origin: Point
+
+
+func name_of(value: int) -> String:
+	return "int"
+
+
+func name_of(value: String) -> String:
+	return "string"
+
+
+static func half(value: uint8) -> uint8:
+	return value / 2

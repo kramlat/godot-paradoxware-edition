@@ -1,0 +1,139 @@
+extends "res://test_case.gd"
+
+class Holder:
+	var u8: uint8 = 500
+	var i16: int16
+	static var shared: uint16 = 70000
+	var logged: uint8:
+		set(value):
+			logged = value
+			seen = value
+	var seen := 0
+
+
+const BIG: uint8 = 300
+const HALF: int8 = 200
+
+
+func narrow_param(x: uint8) -> int:
+	return x
+
+
+func narrow_default(x: uint8 = 300) -> int:
+	return x
+
+
+func narrow_return(x: int) -> int8:
+	return x
+
+
+func run() -> bool:
+	var a: uint8 = 300
+	check("uint8 wraps on initialize", a, 44)
+	a = -1
+	check("uint8 wraps below zero", a, 255)
+	a += 1
+	check("uint8 += wraps", a, 0)
+	a -= 1
+	check("uint8 -= wraps", a, 255)
+
+	var b: int8 = 127
+	b += 1
+	check("int8 overflow", b, -128)
+	var c: int16 = 32767
+	c += 1
+	check("int16 overflow", c, -32768)
+	var d: int32 = 2147483647
+	d += 1
+	check("int32 overflow", d, -2147483648)
+	var e: int64 = 9223372036854775807
+	check("int64 keeps everything", e, 9223372036854775807)
+	var f: uint16 = -1
+	check("uint16", f, 65535)
+	var g: uint32 = -1
+	check("uint32", g, 4294967295)
+	var h: uint64 = -1
+	check("uint64 keeps the bits", h, -1)
+
+	var hash32: uint32 = 2166136261
+	hash32 = (hash32 ^ 97) * 16777619
+	check("FNV-1a of 'a' in uint32", hash32, 0xe40c292c)
+
+	var small: float32 = 0.1
+	check("float32 loses precision", small == 0.1, false)
+	check("float32 value", small, float32(0.1))
+	var wide: float64 = 0.1
+	check("float64 keeps precision", wide, 0.1)
+
+	var truncated: uint8 = 3.9
+	check("float into uint8 truncates", truncated, 3)
+
+	check("cast uint8", uint8(300), 44)
+	check("cast int8", int8(200), -56)
+	check("cast from float", int16(70000.5), 4464)
+
+	var inferred := a
+	inferred = 257
+	check(":= keeps the size of a variable", inferred, 1)
+	var from_cast := uint8(5)
+	from_cast = 260
+	check(":= keeps the size of a cast", from_cast, 4)
+	var promoted := a + 1
+	check("arithmetic is not narrowed until stored", promoted, 256)
+	var loose = a
+	loose = 300
+	check("an untyped copy of a sized variable is not narrowed", loose, 300)
+
+	check("constant", BIG, 44)
+	check("negative constant", HALF, -56)
+
+	check("parameter", narrow_param(259), 3)
+	check("default argument", narrow_default(), 44)
+	check("return value", narrow_return(255), -1)
+
+	var twice := func(x: uint8) -> uint8: return x * 2
+	check("lambda parameter and return", twice.call(384), 0)
+
+	var holder := Holder.new()
+	check("member initializer", holder.u8, 244)
+	holder.u8 = 260
+	check("member from outside", holder.u8, 4)
+	holder.u8 += 255
+	check("member += from outside", holder.u8, 3)
+	holder.set("u8", 257)
+	check("member through set()", holder.u8, 1)
+	var untyped: Variant = holder
+	untyped.u8 = 511
+	check("member through an untyped reference", untyped.u8, 255)
+	holder.i16 = 40000
+	check("int16 member", holder.i16, -25536)
+	holder.logged = 258
+	check("setter receives the narrowed value", holder.seen, 2)
+	check("static initializer", Holder.shared, 4464)
+	Holder.shared = 65537
+	check("static from outside", Holder.shared, 1)
+
+	var counted := 0
+	for i: uint8 in range(254, 258):
+		counted = counted * 1000 + i
+	check("sized loop variable", counted, 254255000001)
+
+	check("typed array of a sized type is rejected", rejected("var a: Array[uint8]"), true)
+	check("typed dictionary of a sized type is rejected", rejected("var d: Dictionary[String, int8]"), true)
+	check("a method may still be called int32", Reader.new().twice(), 14)
+	for property in Exported.new().get_property_list():
+		if property.name == "byte":
+			check("@export of a uint8 has its range", property.hint_string, "0,255,1")
+	return true
+
+
+class Reader:
+	func int32(value: int = 7) -> int:
+		return value
+
+	func twice() -> int:
+		return int32() + int32(7)
+
+
+class Exported:
+	@export var byte: uint8

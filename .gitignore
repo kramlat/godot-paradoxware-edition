@@ -11,3 +11,6 @@ __pycache__/
 *.pyc
 *.gen.h
 *.o
+tests/gdscript/**/.godot/
+*.uid
+packaging/templates/parts/
