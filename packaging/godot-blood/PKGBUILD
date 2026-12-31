@@ -2,7 +2,7 @@
 # Builds from the checkout this file sits in, reusing engine/ if already there.
 pkgname=godot-blood
 pkgver=4.8.0
-pkgrel=6
+pkgrel=7
 pkgdesc="Godot 4.8 editor with C#, Blood scripting, a Scintilla code editor and Claude Code support"
 arch=('x86_64')
 url="https://github.com/kramlat/godot-paradoxware-edition"

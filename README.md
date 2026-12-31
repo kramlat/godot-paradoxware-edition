@@ -11,7 +11,7 @@
 - **VRM models** (0.x and 1.0) import without an add-on, with the **MToon** toon
   shader, which you can also put on any mesh.
 - **Bone editing in the 3D view:** click a bone and drag it, add, rename and
-  delete bones, and set up IK and spring bones.
+  delete bones, set up IK and spring bones, and shape what they collide with.
 - **GDScript++**, in `.gdp` files: GDScript with sized and unsigned numbers, `@private` and
   `@protected`, overloading, operator functions, structs and unions. Your `.gd` files need no
   changes. See [docs/gdscript.md](docs/gdscript.md).
@@ -23,7 +23,7 @@ Most features live in four engine modules. Godot's own source gets five patches:
 | [theme](patches/paradoxware-theme.patch) | Colours the editor to match our splash screen. It replaces the "Default" colour preset, so the other presets in Editor Settings still work. |
 | [features](patches/paradoxware-features.patch) | GDScript++, the lookup for export templates carried beside the editor, and the longer list of text files. |
 | [identity](patches/paradoxware-identity.patch) | Lets the desktop tell this editor's windows from official Godot's. |
-| [skeleton](patches/paradoxware-skeleton.patch) | Bone editing, IK and spring bones in the 3D view. |
+| [skeleton](patches/paradoxware-skeleton.patch) | Bone editing, IK, spring bones and their colliders in the 3D view. |
 | [mtoon menu](patches/paradoxware-mtoon-menu.patch) | Adds "MToon Material" to the material menu. |
 
 Moving to a newer Godot release means changing the tag in
@@ -292,6 +292,21 @@ Select a Skeleton3D and work in the 3D view.
 Spring bones are not only for hair: a few of them make a slime jiggle. Raise a
 spring bone's **Stretch** to let it lengthen and shorten as it swings, so that
 soft things squash and stretch; at 0 it keeps its length.
+
+**Colliders** are the shapes spring bones cannot pass through, such as a head
+under hair or legs under a skirt. A selected skeleton shows them as outlines.
+
+- **Add one** by right-clicking a bone and choosing **Add Spring Collider**: a
+  sphere, a capsule or a plane, sized to the bone. Every spring bone collides
+  with it until you say otherwise.
+- **Click its outline** to select it. Drag the arrows to move it, rotate to turn
+  a capsule or a plane, and scale, or drag the dot on its surface, to change the
+  radius. Each end of a capsule moves on its own. A bone under the pointer is
+  picked before an outline, so zoom in where the two crowd each other.
+- **The inspector** has its shape and numbers, **Keep Inside** to hold bones
+  within it, a box for each spring bone that should collide with it, and
+  **Delete Collider**.
+- **Show Spring Colliders** in the Skeleton3D menu hides them.
 
 Adding, renaming and deleting bones needs a skeleton that belongs to the scene
 you are editing. An imported model's skeleton is rebuilt from the model file, so

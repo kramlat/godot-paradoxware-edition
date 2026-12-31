@@ -87,10 +87,10 @@ index f600be5..c86b0b5 100644
  	void _clear_key_edit();
 diff --git a/editor/scene/3d/skeleton_3d_editor_bones.cpp b/editor/scene/3d/skeleton_3d_editor_bones.cpp
 new file mode 100644
-index 0000000..a14fff4
+index 0000000..2ecaf02
 --- /dev/null
 +++ b/editor/scene/3d/skeleton_3d_editor_bones.cpp
-@@ -0,0 +1,1170 @@
+@@ -0,0 +1,1225 @@
 +/**************************************************************************/
 +/*  skeleton_3d_editor_bones.cpp                                          */
 +/**************************************************************************/
@@ -211,8 +211,15 @@ index 0000000..a14fff4
 +	}
 +	const Vector<Node3D *> targets = get_ik_targets();
 +	const int index = p_id - skeleton->get_bone_count();
++	if (index >= targets.size()) {
++		const Vector<Ref<Resource>> colliders = get_colliders();
++		const int point = index - targets.size();
++		if (point / 2 < colliders.size()) {
++			return get_collider_transform(colliders[point / 2], point % 2);
++		}
++	}
 +	if (index < 0 || index >= targets.size()) {
-+		return Transform3D(); // Asked while undo is taking the target away.
++		return Transform3D(); // Asked while undo is taking it away.
 +	}
 +	return skeleton->get_global_transform().affine_inverse() * targets[index]->get_global_transform();
 +}
@@ -312,6 +319,10 @@ index 0000000..a14fff4
 +	drag = Drag();
 +	drag.id = p_id;
 +
++	if (p_id >= get_collider_handle_base()) {
++		_begin_collider_drag(p_id);
++		return;
++	}
 +	if (p_id >= skeleton->get_bone_count()) {
 +		const Vector<Node3D *> targets = get_ik_targets();
 +		Node3D *target = targets[p_id - skeleton->get_bone_count()];
@@ -407,6 +418,10 @@ index 0000000..a14fff4
 +			}
 +			return true;
 +		}
++		case DRAG_COLLIDER: {
++			_drag_collider(p_transform);
++			return true;
++		}
 +		case DRAG_REST: {
 +			const Transform3D delta = p_transform * drag.start.affine_inverse();
 +			const Transform3D moved = delta * drag.global_rest;
@@ -454,6 +469,10 @@ index 0000000..a14fff4
 +	const Drag done = drag;
 +	drag = Drag();
 +
++	if (done.kind == DRAG_COLLIDER) {
++		_end_collider_drag(done, p_cancel);
++		return;
++	}
 +	if (done.kind == DRAG_TARGET) {
 +		Node3D *target = ObjectDB::get_instance<Node3D>(done.target);
 +		if (!target) {
@@ -679,7 +698,7 @@ index 0000000..a14fff4
 +	}
 +	menu_bone = p_bone;
 +
-+	bone_menu->clear();
++	bone_menu->clear(false); // The collider submenu stays.
 +	const auto disable = [&](const String &p_reason) {
 +		bone_menu->set_item_disabled(-1, true);
 +		bone_menu->set_item_tooltip(-1, p_reason);
@@ -715,6 +734,12 @@ index 0000000..a14fff4
 +	}
 +	if (p_bone >= 0) {
 +		bone_menu->add_separator();
++	}
++	if (p_bone >= 0 && ClassDB::class_exists(SNAME("VRMSpringBones3D"))) {
++		bone_menu->add_submenu_node_item(TTR("Add Spring Collider"), collider_menu);
++		if (!_can_add_to_skeleton()) {
++			disable(_locked_reason());
++		}
 +	}
 +	bone_menu->add_icon_item(get_editor_theme_icon(SNAME("TwoBoneIK3D")), TTR("Add IK to Hands and Feet"), BONE_MENU_LIMBS);
 +	if (!_can_add_to_skeleton()) {
@@ -753,6 +778,11 @@ index 0000000..a14fff4
 +		} break;
 +		case BONE_MENU_LIMBS: {
 +			_add_ik(_find_limbs());
++		} break;
++		case BONE_MENU_COLLIDER_SPHERE:
++		case BONE_MENU_COLLIDER_CAPSULE:
++		case BONE_MENU_COLLIDER_PLANE: {
++			_add_collider(menu_bone, p_id - BONE_MENU_COLLIDER_SPHERE);
 +		} break;
 +	}
 +}
@@ -986,6 +1016,14 @@ index 0000000..a14fff4
 +		if (!child->is_class("VRMSpringBones3D")) {
 +			continue;
 +		}
++		const Array own = child->get("colliders");
++		for (int j = 0; j < own.size(); j++) {
++			Object *collider = own[j];
++			if (collider && !colliders.has(collider)) {
++				colliders.insert(collider);
++				rename_in(collider, "bone_name");
++			}
++		}
 +		const Array springs = child->get("springs");
 +		for (int j = 0; j < springs.size(); j++) {
 +			Object *spring = springs[j];
@@ -1062,6 +1100,17 @@ index 0000000..a14fff4
 +	Array springs = old_springs.duplicate();
 +	Vector<Vector<String>> chains;
 +	_spring_chains(skeleton, p_bone, chains, -1);
++	const Vector<Ref<Resource>> colliders = get_colliders();
++	Ref<Resource> group;
++	if (!colliders.is_empty()) {
++		group = _new_resource(SNAME("VRMSpringColliderGroup"));
++		ERR_FAIL_COND(group.is_null());
++		Array members = Array(group->get("colliders")).duplicate();
++		for (const Ref<Resource> &collider : colliders) {
++			members.push_back(collider);
++		}
++		group->set("colliders", members);
++	}
 +	for (const Vector<String> &chain : chains) {
 +		const Ref<Resource> spring = _new_resource(SNAME("VRMSpring"));
 +		ERR_FAIL_COND(spring.is_null());
@@ -1072,6 +1121,11 @@ index 0000000..a14fff4
 +			joints.push_back(joint);
 +		}
 +		spring->set("joints", joints);
++		if (group.is_valid()) {
++			Array groups = Array(spring->get("collider_groups")).duplicate();
++			groups.push_back(group);
++			spring->set("collider_groups", groups);
++		}
 +		spring->set_name(chain[0]);
 +		springs.push_back(spring);
 +	}
@@ -1257,12 +1311,782 @@ index 0000000..a14fff4
 +		selected_bone = -1;
 +	}
 +	selected_ik = -1;
++	_deselect_collider();
 +	drag = Drag();
 +	update_joint_tree();
 +	_update_gizmo_visible();
 +}
+diff --git a/editor/scene/3d/skeleton_3d_editor_colliders.cpp b/editor/scene/3d/skeleton_3d_editor_colliders.cpp
+new file mode 100644
+index 0000000..8f8389f
+--- /dev/null
++++ b/editor/scene/3d/skeleton_3d_editor_colliders.cpp
+@@ -0,0 +1,763 @@
++/**************************************************************************/
++/*  skeleton_3d_editor_colliders.cpp                                      */
++/**************************************************************************/
++// ParadoxWare Edition: the colliders of spring bones, seen and edited in the
++// 3D view. The classes belong to a module, so they are used by name.
++
++#include "skeleton_3d_editor_plugin.h"
++
++#include "core/math/geometry_2d.h"
++#include "core/object/callable_mp.h"
++#include "core/object/class_db.h"
++#include "editor/docks/inspector_dock.h"
++#include "editor/editor_string_names.h"
++#include "editor/editor_undo_redo_manager.h"
++#include "editor/inspector/editor_inspector.h"
++#include "editor/inspector/editor_properties.h"
++#include "editor/inspector/editor_properties_vector.h"
++#include "editor/scene/3d/node_3d_editor_gizmos.h"
++#include "editor/themes/editor_scale.h"
++#include "scene/3d/camera_3d.h"
++#include "scene/gui/button.h"
++#include "scene/gui/check_box.h"
++#include "scene/gui/label.h"
++#include "scene/gui/menu_button.h"
++#include "scene/gui/popup_menu.h"
++#include "scene/main/scene_tree.h"
++
++// The shapes of VRMSpringCollider, in its order.
++enum ColliderShape {
++	COLLIDER_SPHERE,
++	COLLIDER_CAPSULE,
++	COLLIDER_PLANE,
++};
++
++static const real_t PLANE_HALF = 0.1; // A plane goes on forever; this much of it is drawn.
++
++/* What the skeleton holds. */
++
++Node *Skeleton3DEditor::_get_spring_node() const {
++	for (int i = 0; skeleton && i < skeleton->get_child_count(); i++) {
++		if (skeleton->get_child(i)->is_class("VRMSpringBones3D")) {
++			return skeleton->get_child(i);
++		}
++	}
++	return nullptr;
++}
++
++static Array _springs_of(const Node *p_node) {
++	return p_node ? Array(p_node->get("springs")) : Array();
++}
++
++static Array _groups_of(const Object *p_spring) {
++	return p_spring ? Array(p_spring->get("collider_groups")) : Array();
++}
++
++static Array _members_of(const Object *p_group) {
++	return p_group ? Array(p_group->get("colliders")) : Array();
++}
++
++// The node's own colliders, and any that only a spring's groups name.
++Vector<Ref<Resource>> Skeleton3DEditor::get_colliders() const {
++	Vector<Ref<Resource>> colliders;
++	const Node *node = _get_spring_node();
++	if (!node) {
++		return colliders;
++	}
++	const auto add = [&](const Variant &p_value) {
++		const Ref<Resource> collider = p_value;
++		if (collider.is_valid() && !colliders.has(collider)) {
++			colliders.push_back(collider);
++		}
++	};
++	const Array own = node->get("colliders");
++	for (int i = 0; i < own.size(); i++) {
++		add(own[i]);
++	}
++	const Array springs = _springs_of(node);
++	for (int i = 0; i < springs.size(); i++) {
++		const Array groups = _groups_of(springs[i]);
++		for (int j = 0; j < groups.size(); j++) {
++			const Array members = _members_of(groups[j]);
++			for (int k = 0; k < members.size(); k++) {
++				add(members[k]);
++			}
++		}
++	}
++	return colliders;
++}
++
++Ref<Resource> Skeleton3DEditor::get_selected_collider() const {
++	if (selected_collider.is_valid()) {
++		for (const Ref<Resource> &collider : get_colliders()) {
++			if (collider->get_instance_id() == selected_collider) {
++				return collider;
++			}
++		}
++	}
++	return Ref<Resource>();
++}
++
++// The bone a collider rides on, in the skeleton's space.
++Transform3D Skeleton3DEditor::_collider_bone(const Ref<Resource> &p_collider) const {
++	const int bone = skeleton->find_bone(p_collider->get("bone_name"));
++	return bone < 0 ? Transform3D() : skeleton->get_bone_global_pose(bone);
++}
++
++// A collider's centre, or the far end of a capsule, in the skeleton's space.
++Transform3D Skeleton3DEditor::get_collider_transform(const Ref<Resource> &p_collider, bool p_tail) const {
++	const Transform3D bone = _collider_bone(p_collider);
++	return Transform3D(bone.basis.orthonormalized(), bone.xform(Vector3(p_collider->get(p_tail ? "tail" : "offset"))));
++}
++
++static real_t _radius_in_skeleton(const Transform3D &p_bone, const Ref<Resource> &p_collider) {
++	const Vector3 scale = p_bone.basis.get_scale_abs();
++	return real_t(p_collider->get("radius")) * MAX(scale.x, MAX(scale.y, scale.z));
++}
++
++/* Picking and selecting. */
++
++int Skeleton3DEditor::get_collider_handle_base() const {
++	return skeleton->get_bone_count() + get_ik_targets().size();
++}
++
++// The collider under the pointer: by its centre, either end of a capsule, or
++// its outline. With p_selected_points, only the ends of the selected one.
++int Skeleton3DEditor::intersect_collider(Camera3D *p_camera, const Point2 &p_point, bool p_selected_points, bool &r_tail) const {
++	r_tail = false;
++	if (!skeleton || !show_colliders) {
++		return -1;
++	}
++	const Transform3D world = skeleton->get_global_transform();
++	const Vector3 right = p_camera->get_global_transform().basis.get_column(0).normalized();
++	const Ref<Resource> current = get_selected_collider();
++	const Vector<Ref<Resource>> colliders = get_colliders();
++	int closest = -1;
++	real_t best = 7 * EDSCALE;
++
++	for (int i = 0; i < colliders.size(); i++) {
++		const Ref<Resource> &collider = colliders[i];
++		if (p_selected_points && collider != current) {
++			continue;
++		}
++		const int shape = collider->get("shape");
++		const Vector3 head = world.xform(get_collider_transform(collider, false).origin);
++		const Vector3 tail = shape == COLLIDER_CAPSULE ? world.xform(get_collider_transform(collider, true).origin) : head;
++		if (p_camera->is_position_behind(head) || p_camera->is_position_behind(tail)) {
++			continue;
++		}
++		const Point2 head_at = p_camera->unproject_position(head);
++		const Point2 tail_at = p_camera->unproject_position(tail);
++		for (int end = 0; end < (shape == COLLIDER_CAPSULE ? 2 : 1); end++) {
++			const real_t distance = p_point.distance_to(end ? tail_at : head_at);
++			if (distance < best) {
++				best = distance;
++				closest = i;
++				r_tail = end == 1;
++			}
++		}
++		if (p_selected_points) {
++			continue;
++		}
++		real_t outline = 1e20;
++		if (shape == COLLIDER_PLANE) {
++			const Transform3D bone = _collider_bone(collider);
++			const Vector3 normal = bone.basis.xform(Vector3(collider->get("normal"))).normalized();
++			const Vector3 side = normal.get_any_perpendicular();
++			const Vector3 other = normal.cross(side);
++			const Vector3 centre = get_collider_transform(collider, false).origin;
++			const Vector3 corners[4] = { centre + (side + other) * PLANE_HALF, centre + (side - other) * PLANE_HALF, centre - (side + other) * PLANE_HALF, centre - (side - other) * PLANE_HALF };
++			for (int c = 0; c < 4; c++) {
++				const Point2 from = p_camera->unproject_position(world.xform(corners[c]));
++				const Point2 to = p_camera->unproject_position(world.xform(corners[(c + 1) % 4]));
++				outline = MIN(outline, p_point.distance_to(Geometry2D::get_closest_point_to_segment(p_point, from, to)));
++			}
++		} else {
++			const real_t radius = _radius_in_skeleton(_collider_bone(collider), collider) * world.basis.get_scale_abs().x;
++			const real_t on_screen = head_at.distance_to(p_camera->unproject_position(head + right * radius));
++			const real_t from_axis = head_at.is_equal_approx(tail_at) ? p_point.distance_to(head_at) : p_point.distance_to(Geometry2D::get_closest_point_to_segment(p_point, head_at, tail_at));
++			outline = Math::abs(from_axis - on_screen);
++		}
++		if (outline < best) {
++			best = outline;
++			closest = i;
++			r_tail = false;
++		}
++	}
++	return closest;
++}
++
++void Skeleton3DEditor::select_collider(const Ref<Resource> &p_collider, bool p_tail) {
++	select_bone(-1);
++	selected_collider = p_collider.is_valid() ? p_collider->get_instance_id() : ObjectID();
++	selected_tail = p_tail && p_collider.is_valid() && int(p_collider->get("shape")) == COLLIDER_CAPSULE;
++	_update_gizmo_visible(); // Puts the move handles on it.
++	_update_collider_panel();
++	update_handles();
++	skeleton->update_gizmos();
++	callable_mp(this, &Skeleton3DEditor::_show_collider_properties).call_deferred();
++}
++
++void Skeleton3DEditor::_deselect_collider() {
++	if (selected_collider.is_null()) {
++		return;
++	}
++	selected_collider = ObjectID();
++	_update_collider_panel();
++	if (skeleton) {
++		skeleton->update_gizmos();
++	}
++}
++
++void Skeleton3DEditor::_show_collider_properties() {
++	if (collider_section && collider_section->is_visible_in_tree()) {
++		InspectorDock::get_inspector_singleton()->ensure_control_visible(collider_section);
++	}
++}
++
++/* Drawing. */
++
++static void _circle(Vector<Vector3> &r_lines, const Vector3 &p_centre, const Vector3 &p_x, const Vector3 &p_y, real_t p_from = 0, real_t p_turn = Math::TAU) {
++	const int steps = 32;
++	for (int i = 0; i < steps; i++) {
++		for (int end = 0; end < 2; end++) {
++			const real_t angle = p_from + p_turn * (i + end) / steps;
++			r_lines.push_back(p_centre + p_x * Math::cos(angle) + p_y * Math::sin(angle));
++		}
++	}
++}
++
++Vector<Vector3> Skeleton3DEditor::_collider_lines(const Ref<Resource> &p_collider) const {
++	Vector<Vector3> lines;
++	const Transform3D bone = _collider_bone(p_collider);
++	const Basis axes = bone.basis.orthonormalized();
++	const int shape = p_collider->get("shape");
++	const Vector3 head = get_collider_transform(p_collider, false).origin;
++	const real_t radius = _radius_in_skeleton(bone, p_collider);
++
++	if (shape == COLLIDER_PLANE) {
++		const Vector3 normal = bone.basis.xform(Vector3(p_collider->get("normal"))).normalized();
++		const Vector3 side = normal.get_any_perpendicular() * PLANE_HALF;
++		const Vector3 other = normal.cross(side);
++		const Vector3 corners[4] = { head + side + other, head + side - other, head - side - other, head - side + other };
++		for (int i = 0; i < 4; i++) {
++			lines.push_back(corners[i]);
++			lines.push_back(corners[(i + 1) % 4]);
++		}
++		lines.push_back(head);
++		lines.push_back(head + normal * PLANE_HALF); // The side it keeps bones on.
++		return lines;
++	}
++
++	const Vector3 tail = shape == COLLIDER_CAPSULE ? get_collider_transform(p_collider, true).origin : head;
++	const Vector3 along = tail - head;
++	if (along.is_zero_approx()) {
++		_circle(lines, head, axes.get_column(0) * radius, axes.get_column(1) * radius);
++		_circle(lines, head, axes.get_column(1) * radius, axes.get_column(2) * radius);
++		_circle(lines, head, axes.get_column(2) * radius, axes.get_column(0) * radius);
++	} else {
++		const Vector3 axis = along.normalized();
++		const Vector3 side = axis.get_any_perpendicular() * radius;
++		const Vector3 other = axis.cross(side);
++		_circle(lines, head, side, other);
++		_circle(lines, tail, side, other);
++		for (const Vector3 &out : { side, -side, other, -other }) {
++			lines.push_back(head + out);
++			lines.push_back(tail + out);
++		}
++		_circle(lines, tail, side, axis * radius, 0, Math::PI);
++		_circle(lines, tail, other, axis * radius, 0, Math::PI);
++		_circle(lines, head, side, -axis * radius, 0, Math::PI);
++		_circle(lines, head, other, -axis * radius, 0, Math::PI);
++	}
++	return lines;
++}
++
++void Skeleton3DEditor::draw_colliders(EditorNode3DGizmo *p_gizmo, const Ref<Material> &p_lines, const Ref<Material> &p_selected, const Ref<Material> &p_handle) const {
++	if (!show_colliders) {
++		return;
++	}
++	const Ref<Resource> current = get_selected_collider();
++	const Vector<Ref<Resource>> colliders = get_colliders();
++	for (int i = 0; i < colliders.size(); i++) {
++		const Ref<Resource> &collider = colliders[i];
++		p_gizmo->add_lines(_collider_lines(collider), collider == current ? p_selected : p_lines);
++		if (collider == current && int(collider->get("shape")) != COLLIDER_PLANE) {
++			// A dot on the surface to drag the radius by.
++			const Transform3D centre = get_collider_transform(collider, false);
++			const Vector3 at = centre.origin + centre.basis.get_column(0) * _radius_in_skeleton(_collider_bone(collider), collider);
++			p_gizmo->add_handles(Vector<Vector3>{ at }, p_handle, Vector<int>{ i });
++		}
++	}
++}
++
++// Changes with whatever moves or reshapes a drawn collider.
++uint32_t Skeleton3DEditor::_colliders_hash() const {
++	uint32_t hash = hash_murmur3_one_32(show_colliders);
++	if (!show_colliders) {
++		return hash;
++	}
++	for (const Ref<Resource> &collider : get_colliders()) {
++		for (const Vector3 &point : _collider_lines(collider)) {
++			hash = hash_murmur3_one_real(point.x, hash);
++			hash = hash_murmur3_one_real(point.y, hash);
++			hash = hash_murmur3_one_real(point.z, hash);
++		}
++	}
++	return hash;
++}
++
++/* Dragging the handles. */
++
++void Skeleton3DEditor::_begin_collider_drag(int p_id) {
++	const int index = p_id - get_collider_handle_base();
++	const Vector<Ref<Resource>> colliders = get_colliders();
++	if (index < 0 || index / 2 >= colliders.size()) {
++		return;
++	}
++	drag.kind = DRAG_COLLIDER;
++	drag.collider = colliders[index / 2];
++	drag.collider_tail = index % 2;
++	drag.offset = drag.collider->get("offset");
++	drag.tail = drag.collider->get("tail");
++	drag.normal = drag.collider->get("normal");
++	drag.radius = drag.collider->get("radius");
++	drag.start = get_collider_transform(drag.collider, drag.collider_tail);
++}
++
++// Moving moves the grabbed end, turning turns a capsule or a plane about it,
++// and scaling changes the radius.
++void Skeleton3DEditor::_drag_collider(const Transform3D &p_transform) {
++	const Transform3D bone = _collider_bone(drag.collider);
++	const Basis axes = bone.basis.orthonormalized();
++	const Vector3 point = bone.affine_inverse().xform(p_transform.origin);
++	drag.collider->set(drag.collider_tail ? "tail" : "offset", point);
++
++	const Basis turned = p_transform.basis.orthonormalized() * drag.start.basis.inverse();
++	const Basis local_turn = axes.inverse() * turned * axes;
++	drag.collider->set("normal", local_turn.xform(drag.normal).normalized());
++	if (!drag.collider_tail && !turned.is_equal_approx(Basis())) {
++		drag.collider->set("tail", point + local_turn.xform(drag.tail - drag.offset));
++	}
++
++	const Vector3 scale = p_transform.basis.get_scale_abs();
++	real_t factor = 1;
++	for (int i = 0; i < 3; i++) {
++		if (Math::abs(scale[i] - 1) > Math::abs(factor - 1)) {
++			factor = scale[i];
++		}
++	}
++	drag.collider->set("radius", drag.radius * factor);
++	_update_collider_panel();
++	skeleton->update_gizmos();
++}
++
++void Skeleton3DEditor::_end_collider_drag(const Drag &p_drag, bool p_cancel) {
++	const struct {
++		const char *property;
++		Variant before;
++	} changes[] = { { "offset", p_drag.offset }, { "tail", p_drag.tail }, { "normal", p_drag.normal }, { "radius", p_drag.radius } };
++
++	if (p_cancel) {
++		for (const auto &change : changes) {
++			p_drag.collider->set(change.property, change.before);
++		}
++		_colliders_changed();
++		return;
++	}
++	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
++	ur->create_action(TTR("Edit Spring Collider"), UndoRedo::MERGE_DISABLE, skeleton);
++	for (const auto &change : changes) {
++		const Variant now = p_drag.collider->get(change.property);
++		if (now != change.before) {
++			ur->add_do_property(p_drag.collider.ptr(), change.property, now);
++			ur->add_undo_property(p_drag.collider.ptr(), change.property, change.before);
++		}
++	}
++	ur->add_do_method(this, "_colliders_changed");
++	ur->add_undo_method(this, "_colliders_changed");
++	ur->commit_action();
++}
++
++// The radius dot: how far the pointer is from the centre, as seen.
++void Skeleton3DEditor::drag_collider_radius(int p_index, Camera3D *p_camera, const Point2 &p_point) {
++	const Vector<Ref<Resource>> colliders = get_colliders();
++	if (p_index < 0 || p_index >= colliders.size()) {
++		return;
++	}
++	const Ref<Resource> &collider = colliders[p_index];
++	const Transform3D world = skeleton->get_global_transform();
++	const Vector3 centre = world.xform(get_collider_transform(collider, false).origin);
++	const Vector3 from = p_camera->project_ray_origin(p_point);
++	const Vector3 ray = p_camera->project_ray_normal(p_point);
++	const Vector3 to_centre = centre - from;
++	const real_t distance = (to_centre - ray * ray.dot(to_centre)).length();
++	const real_t unit = _radius_in_skeleton(_collider_bone(collider), collider) / MAX(real_t(collider->get("radius")), real_t(0.0001)) * world.basis.get_scale_abs().x;
++	collider->set("radius", Math::snapped(distance / MAX(unit, real_t(0.0001)), real_t(0.001)));
++	_update_collider_panel();
++	skeleton->update_gizmos();
++}
++
++void Skeleton3DEditor::commit_collider_radius(int p_index, real_t p_before, bool p_cancel) {
++	const Vector<Ref<Resource>> colliders = get_colliders();
++	if (p_index < 0 || p_index >= colliders.size()) {
++		return;
++	}
++	const Ref<Resource> &collider = colliders[p_index];
++	if (p_cancel) {
++		collider->set("radius", p_before);
++		_colliders_changed();
++		return;
++	}
++	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
++	ur->create_action(TTR("Set Collider Radius"), UndoRedo::MERGE_DISABLE, skeleton);
++	ur->add_do_property(collider.ptr(), "radius", collider->get("radius"));
++	ur->add_undo_property(collider.ptr(), "radius", p_before);
++	ur->add_do_method(this, "_colliders_changed");
++	ur->add_undo_method(this, "_colliders_changed");
++	ur->commit_action();
++}
++
++/* The panel in the inspector. */
++
++void Skeleton3DEditor::_create_collider_panel() {
++	collider_section = memnew(EditorInspectorSection);
++	collider_section->setup("spring_collider", TTR("Spring Collider"), skeleton, Color(0.0f, 0.0f, 0.0f), true);
++	add_child(collider_section);
++	collider_section->unfold();
++	collider_section->hide();
++
++	collider_bone_label = memnew(Label);
++	collider_section->get_vbox()->add_child(collider_bone_label);
++
++	EditorPropertyRangeHint range;
++	range.min = -100;
++	range.max = 100;
++	range.step = 0.001;
++	EditorPropertyRangeHint radius_range = range;
++	radius_range.min = 0;
++	radius_range.max = 2;
++
++	EditorPropertyEnum *shape = memnew(EditorPropertyEnum);
++	shape->setup({ "Sphere", "Capsule", "Plane" });
++	EditorPropertyFloat *radius = memnew(EditorPropertyFloat);
++	radius->setup(radius_range);
++	EditorPropertyVector3 *offset = memnew(EditorPropertyVector3);
++	offset->setup(range);
++	EditorPropertyVector3 *tail = memnew(EditorPropertyVector3);
++	tail->setup(range);
++	EditorPropertyVector3 *normal = memnew(EditorPropertyVector3);
++	normal->setup(range);
++	EditorPropertyCheck *inside = memnew(EditorPropertyCheck);
++
++	const struct {
++		EditorProperty *editor;
++		const char *field;
++		const char *label;
++	} rows[] = { { shape, "shape", "Shape" }, { radius, "radius", "Radius" }, { offset, "offset", "Offset" }, { tail, "tail", "Tail" }, { normal, "normal", "Normal" }, { inside, "inside", "Keep Inside" } };
++	for (const auto &row : rows) {
++		row.editor->set_label(row.label);
++		row.editor->set_meta("field", row.field);
++		row.editor->set_selectable(false);
++		row.editor->connect("property_changed", callable_mp(this, &Skeleton3DEditor::_collider_changed));
++		collider_section->get_vbox()->add_child(row.editor);
++		collider_editors.push_back(row.editor);
++	}
++
++	Label *with = memnew(Label(TTR("Collides with these spring bones:")));
++	collider_section->get_vbox()->add_child(with);
++	collider_springs = memnew(VBoxContainer);
++	collider_section->get_vbox()->add_child(collider_springs);
++
++	Button *remove = memnew(Button);
++	remove->set_text(TTR("Delete Collider"));
++	remove->connect(SceneStringName(pressed), callable_mp(this, &Skeleton3DEditor::_delete_collider));
++	collider_section->get_vbox()->add_child(remove);
++}
++
++static bool _spring_has(const Object *p_spring, const Ref<Resource> &p_collider) {
++	const Array groups = _groups_of(p_spring);
++	for (int i = 0; i < groups.size(); i++) {
++		if (_members_of(groups[i]).has(p_collider)) {
++			return true;
++		}
++	}
++	return false;
++}
++
++void Skeleton3DEditor::_update_collider_panel() {
++	if (!collider_section) {
++		return;
++	}
++	const Ref<Resource> collider = get_selected_collider();
++	collider_section->set_visible(collider.is_valid());
++	if (collider.is_null()) {
++		return;
++	}
++	updating_collider = true;
++	collider_bone_label->set_text(vformat(TTR("On bone: %s"), String(collider->get("bone_name"))));
++	const int shape = collider->get("shape");
++	for (EditorProperty *editor : collider_editors) {
++		const String field = editor->get_meta("field");
++		editor->set_object_and_property(collider.ptr(), field);
++		editor->update_property();
++		editor->set_visible(!(field == "tail" && shape != COLLIDER_CAPSULE) && !(field == "normal" && shape != COLLIDER_PLANE) && !(field == "radius" && shape == COLLIDER_PLANE));
++	}
++
++	const Array springs = _springs_of(_get_spring_node());
++	while (collider_springs->get_child_count() > springs.size()) {
++		Node *extra = collider_springs->get_child(-1);
++		collider_springs->remove_child(extra);
++		extra->queue_free();
++	}
++	while (collider_springs->get_child_count() < springs.size()) {
++		CheckBox *box = memnew(CheckBox);
++		box->connect(SceneStringName(toggled), callable_mp(this, &Skeleton3DEditor::_collider_spring_toggled).bind(collider_springs->get_child_count()));
++		collider_springs->add_child(box);
++	}
++	for (int i = 0; i < springs.size(); i++) {
++		const Resource *spring = Object::cast_to<Resource>(springs[i]);
++		const Array joints = spring ? Array(spring->get("joints")) : Array();
++		const Object *first = joints.is_empty() ? nullptr : (Object *)joints[0];
++		CheckBox *box = Object::cast_to<CheckBox>(collider_springs->get_child(i));
++		const String name = spring && !spring->get_name().is_empty() ? spring->get_name() : (first ? String(first->get("bone_name")) : String());
++		box->set_text(name.is_empty() ? vformat(TTR("Spring %d"), i + 1) : name);
++		box->set_pressed_no_signal(spring && _spring_has(spring, collider));
++	}
++	updating_collider = false;
++}
++
++void Skeleton3DEditor::_collider_changed(const String &p_property, const Variant &p_value, const String &p_field, bool p_changing) {
++	const Ref<Resource> collider = get_selected_collider();
++	if (updating_collider || collider.is_null()) {
++		return;
++	}
++	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
++	ur->create_action(TTR("Set Spring Collider"), UndoRedo::MERGE_ENDS, skeleton);
++	ur->add_do_property(collider.ptr(), p_property, p_value);
++	ur->add_undo_property(collider.ptr(), p_property, collider->get(p_property));
++	ur->add_do_method(this, "_colliders_changed");
++	ur->add_undo_method(this, "_colliders_changed");
++	ur->commit_action();
++}
++
++// After any change to the colliders, also one that undo made.
++void Skeleton3DEditor::_colliders_changed() {
++	if (!skeleton) {
++		return;
++	}
++	if (selected_collider.is_valid() && get_selected_collider().is_null()) {
++		selected_collider = ObjectID();
++	}
++	_update_gizmo_visible();
++	_update_collider_panel();
++	skeleton->update_gizmos();
++}
++
++void Skeleton3DEditor::_set_show_colliders(bool p_show) {
++	show_colliders = p_show;
++	PopupMenu *menu = skeleton_options->get_popup();
++	const int item = menu->get_item_index(SKELETON_OPTION_SHOW_COLLIDERS);
++	if (item >= 0) {
++		menu->set_item_checked(item, p_show);
++	}
++	if (!p_show) {
++		_deselect_collider();
++	}
++	_update_gizmo_visible();
++	if (skeleton) {
++		skeleton->update_gizmos();
++	}
++}
++
++/* Adding, assigning and removing. */
++
++static Ref<Resource> _new_resource(const StringName &p_class) {
++	return Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate(p_class)));
++}
++
++// A group that holds exactly these colliders.
++static Ref<Resource> _new_group(const Vector<Ref<Resource>> &p_colliders) {
++	const Ref<Resource> group = _new_resource(SNAME("VRMSpringColliderGroup"));
++	ERR_FAIL_COND_V(group.is_null(), group);
++	Array members = Array(group->get("colliders")).duplicate();
++	for (const Ref<Resource> &collider : p_colliders) {
++		members.push_back(collider);
++	}
++	group->set("colliders", members);
++	return group;
++}
++
++// The spring's groups without this collider. Groups that change are replaced,
++// since other springs may share the old ones.
++static Array _groups_without(const Object *p_spring, const Ref<Resource> &p_collider, HashMap<Object *, Variant> &r_replaced) {
++	const Array groups = _groups_of(p_spring);
++	Array result = groups.duplicate();
++	result.clear();
++	for (int i = 0; i < groups.size(); i++) {
++		Object *group = groups[i];
++		if (!_members_of(group).has(p_collider)) {
++			result.push_back(groups[i]);
++			continue;
++		}
++		if (!r_replaced.has(group)) {
++			Vector<Ref<Resource>> rest;
++			const Array members = _members_of(group);
++			for (int j = 0; j < members.size(); j++) {
++				const Ref<Resource> member = members[j];
++				if (member != p_collider) {
++					rest.push_back(member);
++				}
++			}
++			r_replaced[group] = rest.is_empty() ? Variant() : Variant(_new_group(rest));
++		}
++		if (r_replaced[group].get_type() != Variant::NIL) {
++			result.push_back(r_replaced[group]);
++		}
++	}
++	return result;
++}
++
++// Records the node's own collider list with one added or taken away.
++static void _record_own(EditorUndoRedoManager *p_ur, Node *p_node, const Ref<Resource> &p_collider, bool p_present, bool p_new_node) {
++	const Array before = p_node->get("colliders");
++	if (before.has(p_collider) == p_present) {
++		return;
++	}
++	Array after = before.duplicate();
++	if (p_present) {
++		after.push_back(p_collider);
++	} else {
++		after.erase(p_collider);
++	}
++	p_ur->add_do_property(p_node, "colliders", after);
++	if (!p_new_node) {
++		// A new node leaves with what it holds.
++		p_ur->add_undo_property(p_node, "colliders", before);
++	}
++}
++
++void Skeleton3DEditor::_add_collider(int p_bone, int p_shape) {
++	if (!_can_add_to_skeleton() || p_bone < 0 || p_bone >= skeleton->get_bone_count()) {
++		return;
++	}
++	Node *node = _get_spring_node();
++	const bool is_new = !node;
++	if (is_new) {
++		node = Object::cast_to<Node>(ClassDB::instantiate(SNAME("VRMSpringBones3D")));
++		ERR_FAIL_NULL(node);
++		node->set_name("SpringBones");
++	}
++	const Ref<Resource> collider = _new_resource(SNAME("VRMSpringCollider"));
++	ERR_FAIL_COND(collider.is_null());
++
++	// Sized and placed by the bone: towards the child that carries it on
++	// straightest (a chest's neck, not its shoulders), or a little further the
++	// way it came from its parent.
++	const Vector3 onward = skeleton->get_bone_rest(p_bone).basis.get_rotation_quaternion().xform_inv(skeleton->get_bone_rest(p_bone).origin).normalized();
++	Vector3 along = onward * 0.1;
++	real_t straightest = -2;
++	for (const int child : skeleton->get_bone_children(p_bone)) {
++		const Vector3 to = skeleton->get_bone_rest(child).origin;
++		const real_t straight = to.normalized().dot(onward);
++		if (!to.is_zero_approx() && straight > straightest) {
++			straightest = straight;
++			along = to;
++		}
++	}
++	if (along.is_zero_approx()) {
++		along = Vector3(0, 0.1, 0);
++	}
++	collider->set("bone_name", skeleton->get_bone_name(p_bone));
++	collider->set("shape", p_shape);
++	collider->set("radius", CLAMP(along.length() * 0.35, 0.03, 0.2));
++	collider->set("offset", p_shape == COLLIDER_SPHERE ? along * 0.5 : Vector3());
++	collider->set("tail", p_shape == COLLIDER_CAPSULE ? along : Vector3());
++	collider->set("normal", skeleton->get_bone_global_rest(p_bone).basis.orthonormalized().xform_inv(Vector3(0, 1, 0)));
++
++	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
++	ur->create_action(vformat(TTR("Add Spring Collider to '%s'"), skeleton->get_bone_name(p_bone)), UndoRedo::MERGE_DISABLE, skeleton);
++	if (is_new) {
++		ur->add_do_method(skeleton, "add_child", node, true);
++		ur->add_do_method(node, "set_owner", get_tree()->get_edited_scene_root());
++		ur->add_do_reference(node);
++		ur->add_undo_method(skeleton, "remove_child", node);
++	}
++	_record_own(ur, node, collider, true, is_new);
++
++	// Every spring collides with it to begin with.
++	const Array springs = _springs_of(node);
++	const Ref<Resource> group = springs.is_empty() ? Ref<Resource>() : _new_group({ collider });
++	for (int i = 0; i < springs.size(); i++) {
++		Object *spring = springs[i];
++		if (!spring) {
++			continue;
++		}
++		const Array before = _groups_of(spring);
++		Array after = before.duplicate();
++		after.push_back(group);
++		ur->add_do_property(spring, "collider_groups", after);
++		ur->add_undo_property(spring, "collider_groups", before);
++	}
++	ur->add_do_method(this, "_colliders_changed");
++	ur->add_undo_method(this, "_colliders_changed");
++	ur->commit_action();
++
++	_set_show_colliders(true);
++	select_collider(collider, false);
++}
++
++void Skeleton3DEditor::_collider_spring_toggled(bool p_pressed, int p_spring) {
++	const Ref<Resource> collider = get_selected_collider();
++	Node *node = _get_spring_node();
++	const Array springs = _springs_of(node);
++	if (updating_collider || collider.is_null() || p_spring >= springs.size()) {
++		return;
++	}
++	Object *spring = springs[p_spring];
++	if (!spring || _spring_has(spring, collider) == p_pressed) {
++		return;
++	}
++	const Array before = _groups_of(spring);
++	Array after;
++	if (p_pressed) {
++		after = before.duplicate();
++		after.push_back(_new_group({ collider }));
++	} else {
++		HashMap<Object *, Variant> replaced;
++		after = _groups_without(spring, collider, replaced);
++	}
++	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
++	ur->create_action(TTR("Set Spring Collider"), UndoRedo::MERGE_DISABLE, skeleton);
++	// Kept by the node, so a collider no spring uses is not lost.
++	_record_own(ur, node, collider, true, false);
++	ur->add_do_property(spring, "collider_groups", after);
++	ur->add_undo_property(spring, "collider_groups", before);
++	ur->add_do_method(this, "_colliders_changed");
++	ur->add_undo_method(this, "_colliders_changed");
++	ur->commit_action();
++}
++
++void Skeleton3DEditor::_delete_collider() {
++	const Ref<Resource> collider = get_selected_collider();
++	Node *node = _get_spring_node();
++	if (collider.is_null() || !node) {
++		return;
++	}
++	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
++	ur->create_action(TTR("Delete Spring Collider"), UndoRedo::MERGE_DISABLE, skeleton);
++	_record_own(ur, node, collider, false, false);
++	HashMap<Object *, Variant> replaced;
++	const Array springs = _springs_of(node);
++	for (int i = 0; i < springs.size(); i++) {
++		Object *spring = springs[i];
++		if (!spring || !_spring_has(spring, collider)) {
++			continue;
++		}
++		ur->add_do_property(spring, "collider_groups", _groups_without(spring, collider, replaced));
++		ur->add_undo_property(spring, "collider_groups", _groups_of(spring));
++	}
++	ur->add_do_method(this, "_colliders_changed");
++	ur->add_undo_method(this, "_colliders_changed");
++	ur->commit_action();
++}
 diff --git a/editor/scene/3d/skeleton_3d_editor_plugin.cpp b/editor/scene/3d/skeleton_3d_editor_plugin.cpp
-index 97a07f4..dd0cc8e 100644
+index 97a07f4..2d573d6 100644
 --- a/editor/scene/3d/skeleton_3d_editor_plugin.cpp
 +++ b/editor/scene/3d/skeleton_3d_editor_plugin.cpp
 @@ -32,8 +32,10 @@
@@ -1417,23 +2241,35 @@ index 97a07f4..dd0cc8e 100644
  	List<PropertyInfo> props;
  	HashSet<StringName> meta_seen;
  	skeleton->get_property_list(&props);
-@@ -421,6 +516,7 @@ void Skeleton3DEditor::set_bone_options_enabled(const bool p_bone_options_enable
+@@ -421,6 +516,8 @@ void Skeleton3DEditor::set_bone_options_enabled(const bool p_bone_options_enable
  void Skeleton3DEditor::_bind_methods() {
  	ClassDB::bind_method(D_METHOD("update_all"), &Skeleton3DEditor::update_all);
  	ClassDB::bind_method(D_METHOD("update_joint_tree"), &Skeleton3DEditor::update_joint_tree);
 +	ClassDB::bind_method(D_METHOD("update_handles"), &Skeleton3DEditor::update_handles);
++	ClassDB::bind_method(D_METHOD("_colliders_changed"), &Skeleton3DEditor::_colliders_changed);
  }
  
  void Skeleton3DEditor::_on_click_skeleton_option(int p_skeleton_option) {
-@@ -879,6 +975,7 @@ void Skeleton3DEditor::_joint_tree_selection_changed() {
+@@ -451,6 +548,9 @@ void Skeleton3DEditor::_on_click_skeleton_option(int p_skeleton_option) {
+ 		case SKELETON_OPTION_EXPORT_SKELETON_PROFILE: {
+ 			export_skeleton_profile();
+ 		} break;
++		case SKELETON_OPTION_SHOW_COLLIDERS: {
++			_set_show_colliders(!show_colliders);
++		} break;
+ 	}
+ }
+ 
+@@ -879,6 +979,8 @@ void Skeleton3DEditor::_joint_tree_selection_changed() {
  		}
  		const int b_idx = path.get_slicec('/', 1).to_int();
  		selected_bone = b_idx;
 +		selected_ik = -1;
++		_deselect_collider();
  		if (pose_editor) {
  			const String bone_path = "bones/" + itos(b_idx) + "/";
  			pose_editor->set_target(bone_path);
-@@ -895,9 +992,6 @@ void Skeleton3DEditor::_joint_tree_selection_changed() {
+@@ -895,9 +997,6 @@ void Skeleton3DEditor::_joint_tree_selection_changed() {
  	_update_gizmo_visible();
  }
  
@@ -1443,7 +2279,7 @@ index 97a07f4..dd0cc8e 100644
  
  void Skeleton3DEditor::_joint_tree_button_clicked(Object *p_item, int p_column, int p_id, MouseButton p_button) {
  	if (!skeleton) {
-@@ -1021,6 +1115,8 @@ void Skeleton3DEditor::_update_properties() {
+@@ -1021,6 +1120,8 @@ void Skeleton3DEditor::_update_properties() {
  	Node3DEditor::get_singleton()->update_transform_gizmo();
  }
  
@@ -1452,7 +2288,7 @@ index 97a07f4..dd0cc8e 100644
  void Skeleton3DEditor::update_joint_tree() {
  	joint_tree->clear();
  
-@@ -1035,6 +1131,8 @@ void Skeleton3DEditor::update_joint_tree() {
+@@ -1035,6 +1136,8 @@ void Skeleton3DEditor::update_joint_tree() {
  	items.insert(-1, root);
  
  	Ref<Texture> bone_icon = get_editor_theme_icon(SNAME("Bone"));
@@ -1461,7 +2297,7 @@ index 97a07f4..dd0cc8e 100644
  
  	Vector<int> bones_to_process = skeleton->get_parentless_bones();
  	while (bones_to_process.size() > 0) {
-@@ -1048,7 +1146,12 @@ void Skeleton3DEditor::update_joint_tree() {
+@@ -1048,7 +1151,12 @@ void Skeleton3DEditor::update_joint_tree() {
  		items.insert(current_bone_idx, joint_item);
  
  		joint_item->set_text(0, skeleton->get_bone_name(current_bone_idx));
@@ -1475,7 +2311,20 @@ index 97a07f4..dd0cc8e 100644
  		joint_item->set_selectable(0, true);
  		joint_item->set_metadata(0, "bones/" + itos(current_bone_idx));
  
-@@ -1152,8 +1255,30 @@ void Skeleton3DEditor::create_editors() {
+@@ -1135,6 +1243,12 @@ void Skeleton3DEditor::create_editors() {
+ 	p->add_shortcut(ED_SHORTCUT("skeleton_3d_editor/selected_poses_to_rests", TTRC("Apply Selected Poses to Rests")), SKELETON_OPTION_SELECTED_POSES_TO_RESTS);
+ 	p->add_item(TTR("Create Physical Skeleton"), SKELETON_OPTION_CREATE_PHYSICAL_SKELETON);
+ 	p->add_item(TTR("Export Skeleton Profile"), SKELETON_OPTION_EXPORT_SKELETON_PROFILE);
++	// A menu entry: one more button would wrap the toolbar on a small screen.
++	if (ClassDB::class_exists(SNAME("VRMSpringBones3D"))) {
++		p->add_separator();
++		p->add_check_item(TTR("Show Spring Colliders"), SKELETON_OPTION_SHOW_COLLIDERS);
++		p->set_item_checked(-1, show_colliders);
++	}
+ 
+ 	p->connect(SceneStringName(id_pressed), callable_mp(this, &Skeleton3DEditor::_on_click_skeleton_option));
+ 	set_bone_options_enabled(false);
+@@ -1152,8 +1266,30 @@ void Skeleton3DEditor::create_editors() {
  
  	edit_mode = false;
  
@@ -1506,13 +2355,19 @@ index 97a07f4..dd0cc8e 100644
  		handles_mesh_instance->set_skeleton_path(NodePath(""));
  	}
  
-@@ -1252,6 +1377,18 @@ void Skeleton3DEditor::create_editors() {
+@@ -1252,11 +1388,31 @@ void Skeleton3DEditor::create_editors() {
  	SET_DRAG_FORWARDING_GCD(joint_tree, Skeleton3DEditor);
  	s_con->add_child(joint_tree);
  
 +	bone_menu = memnew(PopupMenu);
 +	add_child(bone_menu);
 +	bone_menu->connect(SceneStringName(id_pressed), callable_mp(this, &Skeleton3DEditor::_bone_menu_pressed));
++	collider_menu = memnew(PopupMenu);
++	collider_menu->add_item(TTR("Sphere"), BONE_MENU_COLLIDER_SPHERE);
++	collider_menu->add_item(TTR("Capsule"), BONE_MENU_COLLIDER_CAPSULE);
++	collider_menu->add_item(TTR("Plane"), BONE_MENU_COLLIDER_PLANE);
++	collider_menu->connect(SceneStringName(id_pressed), callable_mp(this, &Skeleton3DEditor::_bone_menu_pressed));
++	bone_menu->add_child(collider_menu);
 +
 +	new_bone_dialog = memnew(ConfirmationDialog);
 +	new_bone_dialog->set_title(TTR("New Bone"));
@@ -1525,7 +2380,14 @@ index 97a07f4..dd0cc8e 100644
  	pose_editor = memnew(BonePropertiesEditor(skeleton));
  	pose_editor->set_label(TTR("Bone Transform"));
  	pose_editor->set_visible(false);
-@@ -1286,6 +1423,12 @@ void Skeleton3DEditor::_notification(int p_what) {
+ 	add_child(pose_editor);
+ 
++	_create_collider_panel();
++
+ 	set_keyable(te->has_keying());
+ }
+ 
+@@ -1286,6 +1442,12 @@ void Skeleton3DEditor::_notification(int p_what) {
  
  			joint_tree->connect(SceneStringName(item_selected), callable_mp(this, &Skeleton3DEditor::_joint_tree_selection_changed));
  			joint_tree->connect("item_mouse_selected", callable_mp(this, &Skeleton3DEditor::_joint_tree_rmb_select));
@@ -1538,7 +2400,15 @@ index 97a07f4..dd0cc8e 100644
  			joint_tree->connect("button_clicked", callable_mp(this, &Skeleton3DEditor::_joint_tree_button_clicked));
  
  			skeleton->connect(SceneStringName(pose_updated), callable_mp(this, &Skeleton3DEditor::_draw_gizmo));
-@@ -1352,6 +1495,9 @@ void Skeleton3DEditor::_disconnect_from_skeleton() {
+@@ -1310,6 +1472,7 @@ void Skeleton3DEditor::_notification(int p_what) {
+ 			key_mod_insert_button->set_button_icon(get_editor_theme_icon(SNAME("InsertModKey")));
+ 			key_mod_insert_new_button->set_button_icon(get_editor_theme_icon(SNAME("NewModKey")));
+ 			bones_section->set_bg_color(get_theme_color(SNAME("prop_subsection"), EditorStringName(Editor)));
++			collider_section->set_bg_color(get_theme_color(SNAME("prop_subsection"), EditorStringName(Editor)));
+ 
+ 			update_joint_tree();
+ 		} break;
+@@ -1352,6 +1515,9 @@ void Skeleton3DEditor::_disconnect_from_skeleton() {
  		return;
  	}
  
@@ -1548,7 +2418,7 @@ index 97a07f4..dd0cc8e 100644
  	if (skeleton->is_connected(SceneStringName(show_rest_only_changed), callable_mp(this, &Skeleton3DEditor::_update_gizmo_visible))) {
  		skeleton->disconnect(SceneStringName(show_rest_only_changed), callable_mp(this, &Skeleton3DEditor::_update_gizmo_visible));
  	}
-@@ -1452,10 +1598,6 @@ void Skeleton3DEditor::update_bone_original() {
+@@ -1452,10 +1618,6 @@ void Skeleton3DEditor::update_bone_original() {
  	bone_original_scale = skeleton->get_bone_pose_scale(selected_bone);
  }
  
@@ -1559,7 +2429,7 @@ index 97a07f4..dd0cc8e 100644
  void Skeleton3DEditor::_draw_gizmo() {
  	if (!skeleton) {
  		return;
-@@ -1467,11 +1609,7 @@ void Skeleton3DEditor::_draw_gizmo() {
+@@ -1467,10 +1629,13 @@ void Skeleton3DEditor::_draw_gizmo() {
  	skeleton->force_update_all_dirty_bones();
  
  	// Handles.
@@ -1567,12 +2437,17 @@ index 97a07f4..dd0cc8e 100644
 -		_draw_handles();
 -	} else {
 -		_hide_handles();
--	}
 +	_draw_handles();
++
++	// Collider outlines are lines, so they are drawn again when a bone moves.
++	const uint32_t hash = _colliders_hash();
++	if (hash != drawn_colliders) {
++		drawn_colliders = hash;
++		skeleton->update_gizmos();
+ 	}
  }
  
- void Skeleton3DEditor::_draw_handles() {
-@@ -1479,6 +1617,7 @@ void Skeleton3DEditor::_draw_handles() {
+@@ -1479,6 +1644,7 @@ void Skeleton3DEditor::_draw_handles() {
  
  	handles_mesh->clear_surfaces();
  
@@ -1580,7 +2455,7 @@ index 97a07f4..dd0cc8e 100644
  	if (bone_count) {
  		handles_mesh_instance->show();
  
-@@ -1495,6 +1634,10 @@ void Skeleton3DEditor::_draw_handles() {
+@@ -1495,6 +1661,10 @@ void Skeleton3DEditor::_draw_handles() {
  			handles_mesh->surface_set_color(c);
  			handles_mesh->surface_add_vertex(point);
  		}
@@ -1591,7 +2466,7 @@ index 97a07f4..dd0cc8e 100644
  		handles_mesh->surface_end();
  		handles_mesh->surface_set_material(0, handle_material);
  	} else {
-@@ -1529,20 +1672,14 @@ void Skeleton3DEditor::_subgizmo_selection_change() {
+@@ -1529,20 +1699,21 @@ void Skeleton3DEditor::_subgizmo_selection_change() {
  		return;
  	}
  
@@ -1599,15 +2474,21 @@ index 97a07f4..dd0cc8e 100644
 -	if (!edit_mode) {
 -		skeleton->clear_subgizmo_selection();
 -		return;
--	}
++	int selected = selected_bone;
++	if (selected < 0 && selected_ik >= 0 && selected_ik < get_ik_targets().size()) {
++		selected = skeleton->get_bone_count() + selected_ik;
+ 	}
 -
 -	int selected = -1;
 -	Skeleton3DEditor *se = Skeleton3DEditor::get_singleton();
 -	if (se) {
 -		selected = se->get_selected_bone();
-+	int selected = selected_bone;
-+	if (selected < 0 && selected_ik >= 0 && selected_ik < get_ik_targets().size()) {
-+		selected = skeleton->get_bone_count() + selected_ik;
++	if (selected < 0 && selected_collider.is_valid()) {
++		const Ref<Resource> collider = get_selected_collider();
++		const int index = collider.is_valid() ? get_colliders().find(collider) : -1;
++		if (index >= 0) {
++			selected = get_collider_handle_base() + index * 2 + (selected_tail ? 1 : 0);
++		}
  	}
  
  	if (selected >= 0) {
@@ -1617,7 +2498,7 @@ index 97a07f4..dd0cc8e 100644
  		for (int i = 0; i < gizmos.size(); i++) {
  			Ref<EditorNode3DGizmo> gizmo = gizmos[i];
  			if (gizmo.is_null()) {
-@@ -1552,7 +1689,7 @@ void Skeleton3DEditor::_subgizmo_selection_change() {
+@@ -1552,7 +1723,7 @@ void Skeleton3DEditor::_subgizmo_selection_change() {
  			if (plugin.is_null()) {
  				continue;
  			}
@@ -1626,7 +2507,7 @@ index 97a07f4..dd0cc8e 100644
  			break;
  		}
  	} else {
-@@ -1572,9 +1709,11 @@ void Skeleton3DEditor::select_bone(int p_idx) {
+@@ -1572,9 +1743,12 @@ void Skeleton3DEditor::select_bone(int p_idx) {
  			}
  			ti->select(0);
  			joint_tree->scroll_to_item(ti);
@@ -1635,10 +2516,11 @@ index 97a07f4..dd0cc8e 100644
  	} else {
  		selected_bone = -1;
 +		selected_ik = -1;
++		_deselect_collider();
  		joint_tree->deselect_all();
  		_joint_tree_selection_changed();
  	}
-@@ -1614,12 +1753,15 @@ Skeleton3DEditorPlugin::Skeleton3DEditorPlugin() {
+@@ -1614,12 +1788,15 @@ Skeleton3DEditorPlugin::Skeleton3DEditorPlugin() {
  
  EditorPlugin::AfterGUIInput Skeleton3DEditorPlugin::forward_3d_gui_input(Camera3D *p_camera, const Ref<InputEvent> &p_event) {
  	Skeleton3DEditor *se = Skeleton3DEditor::get_singleton();
@@ -1656,7 +2538,19 @@ index 97a07f4..dd0cc8e 100644
  	}
  	return EditorPlugin::AFTER_GUI_INPUT_PASS;
  }
-@@ -1649,7 +1791,8 @@ void Skeleton3DEditor::_update_gizmo_visible() {
+@@ -1639,17 +1816,18 @@ void Skeleton3DEditor::_update_gizmo_visible() {
+ 
+ 	_subgizmo_selection_change();
+ 	if (edit_mode) {
+-		if (selected_bone == -1) {
++		if (selected_bone == -1 && selected_ik < 0 && selected_collider.is_null()) {
+ 			skeleton->set_transform_gizmo_visible(false);
+ 		} else {
+-			if (skeleton->is_bone_enabled(selected_bone) && !skeleton->is_show_rest_only()) {
++			if (selected_bone < 0 || (skeleton->is_bone_enabled(selected_bone) && !skeleton->is_show_rest_only())) {
+ 				skeleton->set_transform_gizmo_visible(true);
+ 			} else {
+ 				skeleton->set_transform_gizmo_visible(false);
  			}
  		}
  	} else {
@@ -1666,7 +2560,18 @@ index 97a07f4..dd0cc8e 100644
  	}
  	_draw_gizmo();
  }
-@@ -1716,10 +1859,16 @@ int Skeleton3DGizmoPlugin::subgizmos_intersect_ray(const EditorNode3DGizmo *p_gi
+@@ -1691,6 +1869,10 @@ void fragment() {
+ }
+ )");
+ 	selection_materials.selected_mat->set_shader(selected_sh);
++
++	create_material("collider", Color(0.3, 0.75, 1.0, 0.9), false, true);
++	create_material("collider_selected", Color(1.0, 0.8, 0.2), false, true);
++	create_handle_material("collider_handle");
+ }
+ 
+ Skeleton3DGizmoPlugin::~Skeleton3DGizmoPlugin() {
+@@ -1716,10 +1898,24 @@ int Skeleton3DGizmoPlugin::subgizmos_intersect_ray(const EditorNode3DGizmo *p_gi
  
  	Skeleton3DEditor *se = Skeleton3DEditor::get_singleton();
  
@@ -1675,6 +2580,14 @@ index 97a07f4..dd0cc8e 100644
  		return -1;
  	}
  
++	// The ends of the selected collider first, so they stay within reach.
++	bool tail = false;
++	const int held = se->intersect_collider(p_camera, p_point, true, tail);
++	if (held >= 0) {
++		se->select_collider(se->get_colliders()[held], tail);
++		return se->get_collider_handle_base() + held * 2 + (tail ? 1 : 0);
++	}
++
 +	const int target = se->intersect_ik_handle(p_camera, p_point);
 +	if (target >= 0) {
 +		se->select_ik_target(target);
@@ -1684,7 +2597,20 @@ index 97a07f4..dd0cc8e 100644
  	int closest_idx = skeleton_intersect_ray(skeleton, p_camera, p_point);
  
  	if (closest_idx >= 0) {
-@@ -1749,6 +1898,30 @@ int Skeleton3DGizmoPlugin::skeleton_intersect_ray(const Skeleton3D *p_skeleton,
+@@ -1728,6 +1924,12 @@ int Skeleton3DGizmoPlugin::subgizmos_intersect_ray(const EditorNode3DGizmo *p_gi
+ 		return closest_idx;
+ 	}
+ 
++	const int collider = se->intersect_collider(p_camera, p_point, false, tail);
++	if (collider >= 0) {
++		se->select_collider(se->get_colliders()[collider], tail);
++		return se->get_collider_handle_base() + collider * 2 + (tail ? 1 : 0);
++	}
++
+ 	se->select_bone(-1);
+ 	return -1;
+ }
+@@ -1749,6 +1951,30 @@ int Skeleton3DGizmoPlugin::skeleton_intersect_ray(const Skeleton3D *p_skeleton,
  			closest_idx = i;
  		}
  	}
@@ -1715,7 +2641,7 @@ index 97a07f4..dd0cc8e 100644
  	return closest_idx;
  }
  
-@@ -1756,6 +1929,10 @@ Transform3D Skeleton3DGizmoPlugin::get_subgizmo_transform(const EditorNode3DGizm
+@@ -1756,6 +1982,10 @@ Transform3D Skeleton3DGizmoPlugin::get_subgizmo_transform(const EditorNode3DGizm
  	Skeleton3D *skeleton = Object::cast_to<Skeleton3D>(p_gizmo->get_node_3d());
  	ERR_FAIL_NULL_V(skeleton, Transform3D());
  
@@ -1726,7 +2652,7 @@ index 97a07f4..dd0cc8e 100644
  	return skeleton->get_bone_global_pose(p_id);
  }
  
-@@ -1763,6 +1940,11 @@ void Skeleton3DGizmoPlugin::set_subgizmo_transform(const EditorNode3DGizmo *p_gi
+@@ -1763,6 +1993,11 @@ void Skeleton3DGizmoPlugin::set_subgizmo_transform(const EditorNode3DGizmo *p_gi
  	Skeleton3D *skeleton = Object::cast_to<Skeleton3D>(p_gizmo->get_node_3d());
  	ERR_FAIL_NULL(skeleton);
  
@@ -1738,7 +2664,7 @@ index 97a07f4..dd0cc8e 100644
  	// Prepare for global to local.
  	Transform3D original_to_local;
  	int parent_idx = skeleton->get_bone_parent(p_id);
-@@ -1789,50 +1971,10 @@ void Skeleton3DGizmoPlugin::set_subgizmo_transform(const EditorNode3DGizmo *p_gi
+@@ -1789,50 +2024,10 @@ void Skeleton3DGizmoPlugin::set_subgizmo_transform(const EditorNode3DGizmo *p_gi
  }
  
  void Skeleton3DGizmoPlugin::commit_subgizmos(const EditorNode3DGizmo *p_gizmo, const Vector<int> &p_ids, const Vector<Transform3D> &p_restore, bool p_cancel) {
@@ -1791,11 +2717,55 @@ index 97a07f4..dd0cc8e 100644
  }
  
  void Skeleton3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
+@@ -1851,6 +2046,34 @@ void Skeleton3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
+ 
+ 	Ref<ArrayMesh> m = get_bones_mesh(skeleton, selected, p_gizmo->is_selected());
+ 	p_gizmo->add_mesh(m, Ref<Material>(), Transform3D(), skeleton->register_skin(skeleton->create_skin_from_rest_transforms()));
++
++	if (se && se->get_skeleton() == skeleton && p_gizmo->is_selected()) {
++		se->draw_colliders(p_gizmo, get_material("collider", p_gizmo), get_material("collider_selected", p_gizmo), get_material("collider_handle", p_gizmo));
++	}
++}
++
++String Skeleton3DGizmoPlugin::get_handle_name(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary) const {
++	return "Radius";
++}
++
++Variant Skeleton3DGizmoPlugin::get_handle_value(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary) const {
++	Skeleton3DEditor *se = Skeleton3DEditor::get_singleton();
++	const Vector<Ref<Resource>> colliders = se ? se->get_colliders() : Vector<Ref<Resource>>();
++	return p_id >= 0 && p_id < colliders.size() ? colliders[p_id]->get("radius") : Variant();
++}
++
++void Skeleton3DGizmoPlugin::set_handle(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary, Camera3D *p_camera, const Point2 &p_point) {
++	Skeleton3DEditor *se = Skeleton3DEditor::get_singleton();
++	if (se) {
++		se->drag_collider_radius(p_id, p_camera, p_point);
++	}
++}
++
++void Skeleton3DGizmoPlugin::commit_handle(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary, const Variant &p_restore, bool p_cancel) {
++	Skeleton3DEditor *se = Skeleton3DEditor::get_singleton();
++	if (se) {
++		se->commit_collider_radius(p_id, p_restore, p_cancel);
++	}
+ }
+ 
+ Ref<ArrayMesh> Skeleton3DGizmoPlugin::get_bones_mesh(Skeleton3D *p_skeleton, int p_selected, bool p_is_selected) {
 diff --git a/editor/scene/3d/skeleton_3d_editor_plugin.h b/editor/scene/3d/skeleton_3d_editor_plugin.h
-index 5927e8b..d1b5527 100644
+index 5927e8b..6a29bb9 100644
 --- a/editor/scene/3d/skeleton_3d_editor_plugin.h
 +++ b/editor/scene/3d/skeleton_3d_editor_plugin.h
-@@ -66,6 +66,18 @@ class BonePropertiesEditor : public VBoxContainer {
+@@ -46,6 +46,8 @@ class Joint;
+ class PhysicalBone3D;
+ class Skeleton3DEditorPlugin;
+ class Button;
++class EditorNode3DGizmo;
++class Label;
+ class Tree;
+ class TreeItem;
+ class VSeparator;
+@@ -66,6 +68,18 @@ class BonePropertiesEditor : public VBoxContainer {
  	EditorInspectorSection *skin_section = nullptr;
  	EditorPropertyVector3 *skin_scale_property = nullptr;
  
@@ -1814,7 +2784,7 @@ index 5927e8b..d1b5527 100644
  	EditorInspectorSection *meta_section = nullptr;
  	AddMetadataDialog *add_meta_dialog = nullptr;
  
-@@ -112,7 +124,59 @@ class Skeleton3DEditor : public VBoxContainer {
+@@ -112,7 +126,95 @@ class Skeleton3DEditor : public VBoxContainer {
  
  	friend class Skeleton3DEditorPlugin;
  
@@ -1825,6 +2795,7 @@ index 5927e8b..d1b5527 100644
 +		DRAG_REST,
 +		DRAG_IK,
 +		DRAG_TARGET,
++		DRAG_COLLIDER,
 +	};
 +	struct BonePose {
 +		int bone = -1;
@@ -1850,10 +2821,45 @@ index 5927e8b..d1b5527 100644
 +		LocalVector<SkinEdit> skins;
 +		ObjectID target;
 +		Transform3D target_start;
++		// A spring collider as it was.
++		Ref<Resource> collider;
++		bool collider_tail = false;
++		Vector3 offset;
++		Vector3 tail;
++		Vector3 normal;
++		real_t radius = 0;
 +	};
 +	Drag drag;
 +	int selected_ik = -1;
 +	ObjectID selected_target; // The node selected_ik stood for.
++	ObjectID selected_collider; // A spring collider resource.
++	bool selected_tail = false;
++	static inline bool show_colliders = true;
++	uint32_t drawn_colliders = 0;
++	EditorInspectorSection *collider_section = nullptr;
++	Label *collider_bone_label = nullptr;
++	Vector<EditorProperty *> collider_editors;
++	VBoxContainer *collider_springs = nullptr;
++	PopupMenu *collider_menu = nullptr;
++	bool updating_collider = false;
++
++	Node *_get_spring_node() const;
++	Transform3D _collider_bone(const Ref<Resource> &p_collider) const;
++	Vector<Vector3> _collider_lines(const Ref<Resource> &p_collider) const;
++	uint32_t _colliders_hash() const;
++	void _begin_collider_drag(int p_id);
++	void _drag_collider(const Transform3D &p_transform);
++	void _end_collider_drag(const Drag &p_drag, bool p_cancel);
++	void _deselect_collider();
++	void _show_collider_properties();
++	void _create_collider_panel();
++	void _update_collider_panel();
++	void _collider_changed(const String &p_property, const Variant &p_value, const String &p_field, bool p_changing);
++	void _colliders_changed();
++	void _set_show_colliders(bool p_show);
++	void _add_collider(int p_bone, int p_shape);
++	void _collider_spring_toggled(bool p_pressed, int p_spring);
++	void _delete_collider();
 +	Button *pose_button = nullptr;
 +	Button *ik_button = nullptr;
 +	SpinBox *ik_length = nullptr;
@@ -1874,7 +2880,15 @@ index 5927e8b..d1b5527 100644
  		SKELETON_OPTION_RESET_ALL_POSES,
  		SKELETON_OPTION_RESET_SELECTED_POSES,
  		SKELETON_OPTION_RESET_ALL_POSES_AND_SKIN_SCALES,
-@@ -211,7 +275,6 @@ class Skeleton3DEditor : public VBoxContainer {
+@@ -121,6 +223,7 @@ class Skeleton3DEditor : public VBoxContainer {
+ 		SKELETON_OPTION_SELECTED_POSES_TO_RESTS,
+ 		SKELETON_OPTION_CREATE_PHYSICAL_SKELETON,
+ 		SKELETON_OPTION_EXPORT_SKELETON_PROFILE,
++		SKELETON_OPTION_SHOW_COLLIDERS,
+ 	};
+ 
+ 	struct BoneInfo {
+@@ -211,7 +314,6 @@ class Skeleton3DEditor : public VBoxContainer {
  	void _update_gizmo_visible();
  	void _bone_enabled_changed(const int p_bone_id);
  
@@ -1882,7 +2896,7 @@ index 5927e8b..d1b5527 100644
  
  	void _draw_gizmo();
  	void _draw_handles();
-@@ -227,6 +290,31 @@ class Skeleton3DEditor : public VBoxContainer {
+@@ -227,6 +329,34 @@ class Skeleton3DEditor : public VBoxContainer {
  
  	int selected_bone = -1;
  
@@ -1893,6 +2907,9 @@ index 5927e8b..d1b5527 100644
 +		BONE_MENU_SPRING,
 +		BONE_MENU_IK,
 +		BONE_MENU_LIMBS,
++		BONE_MENU_COLLIDER_SPHERE, // Then capsule and plane, as the shapes go.
++		BONE_MENU_COLLIDER_CAPSULE,
++		BONE_MENU_COLLIDER_PLANE,
 +	};
 +	PopupMenu *bone_menu = nullptr;
 +	ConfirmationDialog *new_bone_dialog = nullptr;
@@ -1914,7 +2931,7 @@ index 5927e8b..d1b5527 100644
  protected:
  	void _notification(int p_what);
  	void _node_removed(Node *p_node);
-@@ -235,6 +323,25 @@ public:
+@@ -235,6 +365,36 @@ public:
  	static Skeleton3DEditor *get_singleton() { return singleton; }
  
  	void select_bone(int p_idx);
@@ -1927,7 +2944,18 @@ index 5927e8b..d1b5527 100644
 +	static Ref<Resource> get_spring_joint(const Skeleton3D *p_skeleton, const String &p_bone);
 +	void rename_bone(int p_bone, const String &p_name);
 +
-+	// Handles are numbered by bone, then by IK target.
++	// Spring colliders.
++	Vector<Ref<Resource>> get_colliders() const;
++	Ref<Resource> get_selected_collider() const;
++	Transform3D get_collider_transform(const Ref<Resource> &p_collider, bool p_tail) const;
++	int get_collider_handle_base() const;
++	int intersect_collider(Camera3D *p_camera, const Point2 &p_point, bool p_selected_points, bool &r_tail) const;
++	void select_collider(const Ref<Resource> &p_collider, bool p_tail);
++	void draw_colliders(EditorNode3DGizmo *p_gizmo, const Ref<Material> &p_lines, const Ref<Material> &p_selected, const Ref<Material> &p_handle) const;
++	void drag_collider_radius(int p_index, Camera3D *p_camera, const Point2 &p_point);
++	void commit_collider_radius(int p_index, real_t p_before, bool p_cancel);
++
++	// Handles are numbered by bone, then by IK target, then two to a collider.
 +	Vector<Node3D *> get_ik_targets() const;
 +	Transform3D get_handle_transform(int p_id) const;
 +	int intersect_ik_handle(Camera3D *p_camera, const Point2 &p_point) const;
@@ -1940,3 +2968,15 @@ index 5927e8b..d1b5527 100644
  
  	int get_selected_bone() const;
  
+@@ -306,6 +466,11 @@ public:
+ 	virtual void set_subgizmo_transform(const EditorNode3DGizmo *p_gizmo, int p_id, Transform3D p_transform) override;
+ 	virtual void commit_subgizmos(const EditorNode3DGizmo *p_gizmo, const Vector<int> &p_ids, const Vector<Transform3D> &p_restore, bool p_cancel) override;
+ 
++	virtual String get_handle_name(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary) const override;
++	virtual Variant get_handle_value(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary) const override;
++	virtual void set_handle(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary, Camera3D *p_camera, const Point2 &p_point) override;
++	virtual void commit_handle(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary, const Variant &p_restore, bool p_cancel) override;
++
+ 	void redraw(EditorNode3DGizmo *p_gizmo) override;
+ 
+ 	Skeleton3DGizmoPlugin();

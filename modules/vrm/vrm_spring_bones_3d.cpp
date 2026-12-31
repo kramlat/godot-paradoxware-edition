@@ -63,6 +63,7 @@ void VRMSpring::_bind_methods() {
 
 void VRMSpringBones3D::_bind_methods() {
 	VRM_BIND(VRMSpringBones3D, Array, springs);
+	VRM_BIND(VRMSpringBones3D, Array, colliders);
 	VRM_BIND(VRMSpringBones3D, float, gravity_scale);
 	VRM_BIND(VRMSpringBones3D, Vector3, external_force);
 	ClassDB::bind_method(D_METHOD("set_simulate_in_editor", "enabled"), &VRMSpringBones3D::set_simulate_in_editor);
@@ -76,6 +77,7 @@ void VRMSpringBones3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "gravity_scale", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater,or_less"), "set_gravity_scale", "get_gravity_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "external_force"), "set_external_force", "get_external_force");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "springs", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("VRMSpring")), "set_springs", "get_springs");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "colliders", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("VRMSpringCollider")), "set_colliders", "get_colliders");
 }
 
 #undef VRM_BIND

@@ -27,7 +27,8 @@ date.
 - **Spring bones and spring IK in the bone editor**: make your own spring bones
   (chains, their settings and their colliders) and spring IKs on any skeleton,
   not only on models that arrive with them. Not only for characters either: a
-  slime with a few spring bones turns all jiggly.
+  slime with a few spring bones turns all jiggly. (Chains, their settings and
+  their colliders are there.)
 - **Convert a bone to a spring bone**: one option on a bone turns it, and the
   chain below it, into a spring bone.
 - **IK posing for animation**: drag a hand or a foot in the viewport, let inverse

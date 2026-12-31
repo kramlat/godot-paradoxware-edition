@@ -119,6 +119,8 @@ class VRMSpringBones3D : public SkeletonModifier3D {
 	GDCLASS(VRMSpringBones3D, SkeletonModifier3D);
 
 	TypedArray<VRMSpring> springs;
+	// Kept for the editor: colliders that no spring need use.
+	TypedArray<VRMSpringCollider> colliders;
 	bool simulate_in_editor = false;
 	bool colliders_enabled = true;
 	real_t gravity_scale = 1.0;
@@ -148,6 +150,8 @@ protected:
 public:
 	void set_springs(const TypedArray<VRMSpring> &p_springs);
 	TypedArray<VRMSpring> get_springs() const { return springs; }
+	void set_colliders(const TypedArray<VRMSpringCollider> &p_colliders) { colliders = p_colliders; }
+	TypedArray<VRMSpringCollider> get_colliders() const { return colliders; }
 	void set_simulate_in_editor(bool p_enabled);
 	bool is_simulating_in_editor() const { return simulate_in_editor; }
 	void set_colliders_enabled(bool p_enabled) { colliders_enabled = p_enabled; }
