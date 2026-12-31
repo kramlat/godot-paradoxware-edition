@@ -11,6 +11,7 @@
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
+#include "scene/gui/grid_container.h"
 #include "scene/gui/color_picker.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/label.h"
@@ -153,6 +154,9 @@ VectorEditor::VectorEditor() {
 	middle->add_child(tools);
 	Ref<ButtonGroup> group;
 	group.instantiate();
+	GridContainer *toolbox = memnew(GridContainer);
+	toolbox->set_columns(4);
+	tools->add_child(toolbox);
 	const char *names[TOOL_MAX][2] = {
 		{ "Select", "Move and resize shapes (S). Shift keeps the proportions." },
 		{ "Nodes", "Drag the points of a shape; Del removes one (N)." },
@@ -163,14 +167,18 @@ VectorEditor::VectorEditor() {
 	};
 	for (int i = 0; i < TOOL_MAX; i++) {
 		Button *button = memnew(Button);
-		button->set_text(names[i][0]);
-		button->set_tooltip_text(names[i][1]);
+		button->set_tooltip_text(String(names[i][0]) + ": " + names[i][1]);
+		button->set_accessibility_name(names[i][0]);
+		button->set_icon_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+		// The theme tints the icon of a pressed button; the frame already shows that.
+		for (const char *color : { "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color" }) {
+			button->add_theme_color_override(color, Color(1, 1, 1));
+		}
 		button->set_toggle_mode(true);
 		button->set_button_group(group);
 		button->set_focus_mode(FOCUS_NONE);
-		button->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
 		button->connect(SceneStringName(pressed), callable_mp(this, &VectorEditor::_set_tool).bind(i));
-		tools->add_child(button);
+		toolbox->add_child(button);
 		tool_buttons[i] = button;
 	}
 	tool_buttons[TOOL_SELECT]->set_pressed(true);
@@ -223,6 +231,13 @@ void VectorEditor::set_raster_callbacks(const Callable &p_new, const Callable &p
 }
 
 void VectorEditor::_notification(int p_what) {
+	if (p_what == NOTIFICATION_THEME_CHANGED) {
+		// In the order of Tool.
+		static const char *tool_icons[TOOL_MAX] = { "VectorSelect", "VectorNodes", "PaintRectangle", "PaintEllipse", "PaintLine", "VectorPen" };
+		for (int i = 0; i < TOOL_MAX; i++) {
+			tool_buttons[i]->set_button_icon(get_editor_theme_icon(tool_icons[i]));
+		}
+	}
 	if (p_what == NOTIFICATION_VISIBILITY_CHANGED && is_visible_in_tree()) {
 		callable_mp(canvas, &Control::grab_focus).call_deferred(false);
 	}

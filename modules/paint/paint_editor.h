@@ -34,6 +34,7 @@ class PaintEditor : public VBoxContainer {
 	PaintPreview *preview = nullptr;
 
 	Button *tool_buttons[PAINT_TOOL_MAX] = {};
+	LocalVector<Pair<Button *, const char *>> layer_icons; // Button and editor icon name.
 	ColorPickerButton *foreground = nullptr;
 	ColorPickerButton *background = nullptr;
 	GridContainer *palette = nullptr;

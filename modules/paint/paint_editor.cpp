@@ -192,14 +192,22 @@ static void _adjust(int p_filter, const Ref<Image> &p_source, const Ref<Image> &
 
 // ---- building the window ----
 
+static void _make_icon_button(Button *p_button, const String &p_name, const String &p_tooltip) {
+	p_button->set_tooltip_text(p_name + ": " + p_tooltip);
+	p_button->set_accessibility_name(p_name);
+	p_button->set_icon_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	// The theme tints the icon of a pressed button; the frame already shows that.
+	for (const char *color : { "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color" }) {
+		p_button->add_theme_color_override(color, Color(1, 1, 1));
+	}
+}
+
 Button *PaintEditor::_add_tool(Node *p_parent, PaintTool p_tool, const String &p_text, const String &p_tooltip, const Ref<ButtonGroup> &p_group) {
 	Button *button = memnew(Button);
-	button->set_text(p_text);
-	button->set_tooltip_text(p_tooltip);
+	_make_icon_button(button, p_text, p_tooltip);
 	button->set_toggle_mode(true);
 	button->set_button_group(p_group);
 	button->set_focus_mode(FOCUS_NONE);
-	button->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
 	button->connect(SceneStringName(pressed), callable_mp(this, &PaintEditor::_tool_chosen).bind(int(p_tool)));
 	p_parent->add_child(button);
 	tool_buttons[p_tool] = button;
@@ -242,6 +250,7 @@ MenuButton *PaintEditor::_add_menu(Node *p_parent, const String &p_text) {
 void PaintEditor::_add_swatch(const Color &p_color) {
 	Button *swatch = memnew(Button);
 	swatch->set_custom_minimum_size(Size2(20, 20) * EDSCALE);
+	swatch->set_h_size_flags(SIZE_EXPAND_FILL);
 	Ref<StyleBoxFlat> box;
 	box.instantiate();
 	box->set_bg_color(p_color);
@@ -368,16 +377,19 @@ PaintEditor::PaintEditor() {
 	middle->add_child(tools);
 	Ref<ButtonGroup> group;
 	group.instantiate();
-	_add_tool(tools, PAINT_PENCIL, "Pencil", "Hard pixels (P)", group)->set_pressed(true);
-	_add_tool(tools, PAINT_BRUSH, "Brush", "Soft edges (B)", group);
-	_add_tool(tools, PAINT_ERASER, "Eraser", "E", group);
-	_add_tool(tools, PAINT_FILL, "Fill", "G", group);
-	_add_tool(tools, PAINT_PICKER, "Pick", "Take a colour from the picture (I)", group);
-	_add_tool(tools, PAINT_LINE, "Line", "L. Shift keeps to 45 degree steps.", group);
-	_add_tool(tools, PAINT_RECTANGLE, "Rectangle", "R. Shift makes a square.", group);
-	_add_tool(tools, PAINT_ELLIPSE, "Ellipse", "O. Shift makes a circle.", group);
-	_add_tool(tools, PAINT_SELECT, "Select", "M. Drawing stays inside the selection.", group);
-	_add_tool(tools, PAINT_MOVE, "Move", "Move the selection, or the whole layer (V)", group);
+	GridContainer *toolbox = memnew(GridContainer);
+	toolbox->set_columns(4);
+	tools->add_child(toolbox);
+	_add_tool(toolbox, PAINT_PENCIL, "Pencil", "Hard pixels (P)", group)->set_pressed(true);
+	_add_tool(toolbox, PAINT_BRUSH, "Brush", "Soft edges (B)", group);
+	_add_tool(toolbox, PAINT_ERASER, "Eraser", "E", group);
+	_add_tool(toolbox, PAINT_FILL, "Fill", "G", group);
+	_add_tool(toolbox, PAINT_PICKER, "Pick", "Take a colour from the picture (I)", group);
+	_add_tool(toolbox, PAINT_LINE, "Line", "L. Shift keeps to 45 degree steps.", group);
+	_add_tool(toolbox, PAINT_RECTANGLE, "Rectangle", "R. Shift makes a square.", group);
+	_add_tool(toolbox, PAINT_ELLIPSE, "Ellipse", "O. Shift makes a circle.", group);
+	_add_tool(toolbox, PAINT_SELECT, "Select", "M. Drawing stays inside the selection.", group);
+	_add_tool(toolbox, PAINT_MOVE, "Move", "Move the selection, or the whole layer (V)", group);
 
 	tools->add_child(memnew(HSeparator));
 	HBoxContainer *colors = memnew(HBoxContainer);
@@ -387,6 +399,7 @@ PaintEditor::PaintEditor() {
 	for (ColorPickerButton *picker : { foreground, background }) {
 		picker->set_custom_minimum_size(Size2(40, 40) * EDSCALE);
 		picker->set_focus_mode(FOCUS_NONE);
+		picker->set_h_size_flags(SIZE_EXPAND_FILL);
 		colors->add_child(picker);
 	}
 	foreground->set_tooltip_text("Foreground: the left button paints with it.");
@@ -420,16 +433,17 @@ PaintEditor::PaintEditor() {
 	HBoxContainer *layer_buttons = memnew(HBoxContainer);
 	side->add_child(layer_buttons);
 	const struct {
-		const char *text;
+		const char *icon;
 		const char *tooltip;
 		int id;
-	} actions[] = { { "New", "New layer", MENU_LAYER_NEW }, { "Copy", "Duplicate layer", MENU_LAYER_DUPLICATE }, { "Del", "Delete layer", MENU_LAYER_DELETE },
-		{ "Up", "Move layer up", MENU_LAYER_UP }, { "Down", "Move layer down", MENU_LAYER_DOWN } };
+	} actions[] = { { "Add", "New layer", MENU_LAYER_NEW }, { "Duplicate", "Duplicate layer", MENU_LAYER_DUPLICATE }, { "Remove", "Delete layer", MENU_LAYER_DELETE },
+		{ "MoveUp", "Move layer up", MENU_LAYER_UP }, { "MoveDown", "Move layer down", MENU_LAYER_DOWN } };
 	for (const auto &action : actions) {
 		Button *button = memnew(Button);
-		button->set_text(action.text);
 		button->set_tooltip_text(action.tooltip);
+		button->set_accessibility_name(action.tooltip);
 		button->set_focus_mode(FOCUS_NONE);
+		layer_icons.push_back({ button, action.icon });
 		button->connect(SceneStringName(pressed), callable_mp(this, &PaintEditor::_menu).bind(action.id));
 		layer_buttons->add_child(button);
 	}
@@ -543,6 +557,17 @@ void PaintEditor::_build_dialogs() {
 }
 
 void PaintEditor::_notification(int p_what) {
+	if (p_what == NOTIFICATION_THEME_CHANGED) {
+		// In the order of PaintTool.
+		static const char *tool_icons[PAINT_TOOL_MAX] = { "PaintPencil", "PaintBrush", "PaintEraser", "PaintFill", "PaintPick",
+			"PaintLine", "PaintRectangle", "PaintEllipse", "PaintSelect", "PaintMove" };
+		for (int i = 0; i < PAINT_TOOL_MAX; i++) {
+			tool_buttons[i]->set_button_icon(get_editor_theme_icon(tool_icons[i]));
+		}
+		for (const Pair<Button *, const char *> &layer : layer_icons) {
+			layer.first->set_button_icon(get_editor_theme_icon(layer.second));
+		}
+	}
 	if (p_what == NOTIFICATION_VISIBILITY_CHANGED && is_visible_in_tree()) {
 		callable_mp((Control *)canvas, &Control::grab_focus).call_deferred(false);
 	}
