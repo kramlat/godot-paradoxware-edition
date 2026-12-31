@@ -20,8 +20,8 @@ for platform in linux windows macos ios android web; do
 	# The folder the editor files them under, and the text data for all of them.
 	echo 4.8.stable.mono >"$work/templates/version.txt"
 	cp "$root/engine/thirdparty/icu4c/icudt_godot.dat" "$work/templates/"
-	rm -f "$out/godot-blood-$version-templates-$platform.tpz"
-	(cd "$work" && zip -q -r "$out/godot-blood-$version-templates-$platform.tpz" templates)
+	rm -f "$out/godot-paradoxware-$version-templates-$platform.tpz"
+	(cd "$work" && zip -q -r "$out/godot-paradoxware-$version-templates-$platform.tpz" templates)
 	rm -rf "$work"
 done
 ls -l "$out"

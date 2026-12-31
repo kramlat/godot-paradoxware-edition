@@ -11,8 +11,8 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 # The Arch recipe holds the version for all three packages.
-version=$(sed -n 's/^pkgver=//p' "$root/packaging/godot-blood/PKGBUILD")
-release=$(sed -n 's/^pkgrel=//p' "$root/packaging/godot-blood/PKGBUILD")
+version=$(sed -n 's/^pkgver=//p' "$root/packaging/godot-paradoxware/PKGBUILD")
+release=$(sed -n 's/^pkgrel=//p' "$root/packaging/godot-paradoxware/PKGBUILD")
 # Set by CI to tell builds for different distributions apart, e.g. "+debian13".
 suffix=${PKG_SUFFIX:-}
 
@@ -20,10 +20,10 @@ suffix=${PKG_SUFFIX:-}
 
 tree=$here/out/tree
 rm -rf "$tree"
-"$root/packaging/install.sh" "$tree" /usr/share/doc/godot-blood
+"$root/packaging/install.sh" "$tree" /usr/share/doc/godot-paradoxware
 mkdir -p "$tree/DEBIAN"
 cat > "$tree/DEBIAN/control" <<CONTROL
-Package: godot-blood
+Package: godot-paradoxware
 Version: $version-$release$suffix
 Architecture: amd64
 Section: devel
@@ -38,4 +38,4 @@ Description: Godot editor with C#, Blood scripting and Claude Code support
  Blood, edits code in Scintilla with C# completion and error marking, and lets
  Claude Code work with the open project.
 CONTROL
-dpkg-deb --root-owner-group --build "$tree" "$here/out/godot-blood_$version-$release${suffix}_amd64.deb"
+dpkg-deb --root-owner-group --build "$tree" "$here/out/godot-paradoxware_$version-$release${suffix}_amd64.deb"

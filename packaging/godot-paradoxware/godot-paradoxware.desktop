@@ -1,10 +1,10 @@
 [Desktop Entry]
-Name=Godot Blood
+Name=Godot ParadoxWare
 GenericName=Game Engine
 Comment=Godot 4.8 with C#, Blood, Scintilla and Claude Code
-Exec=godot-blood -p %f
-Icon=godot-blood
+Exec=godot-paradoxware -p %f
+Icon=godot-paradoxware
 Terminal=false
 Type=Application
 Categories=Development;IDE;
-StartupWMClass=godot-blood
+StartupWMClass=godot-paradoxware

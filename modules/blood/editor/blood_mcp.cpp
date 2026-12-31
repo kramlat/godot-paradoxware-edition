@@ -416,7 +416,7 @@ Variant BloodMCPPlugin::_rpc(const Dictionary &p_request) {
 		capabilities["tools"] = Dictionary();
 		result["capabilities"] = capabilities;
 		Dictionary info;
-		info["name"] = "godot-blood";
+		info["name"] = "godot-paradoxware";
 		info["version"] = "0.1.0";
 		result["serverInfo"] = info;
 		result["instructions"] = "Tools for the Godot project open in this editor. Scripts may be GDScript, C# or Blood. "
@@ -607,7 +607,7 @@ void BloodMCPPlugin::_start() {
 	print_handler.userdata = this;
 	add_print_handler(&print_handler);
 	set_process_internal(true);
-	print_line("Blood MCP: listening on " + url + ". To connect Claude Code, run godot-blood-claude in the project folder.");
+	print_line("Blood MCP: listening on " + url + ". To connect Claude Code, run godot-paradoxware-claude in the project folder.");
 }
 
 void BloodMCPPlugin::_stop() {

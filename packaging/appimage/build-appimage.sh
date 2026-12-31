@@ -10,8 +10,8 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 # The Arch recipe holds the version for all the packages.
-version=$(sed -n 's/^pkgver=//p' "$root/packaging/godot-blood/PKGBUILD")
-release=$(sed -n 's/^pkgrel=//p' "$root/packaging/godot-blood/PKGBUILD")
+version=$(sed -n 's/^pkgver=//p' "$root/packaging/godot-paradoxware/PKGBUILD")
+release=$(sed -n 's/^pkgrel=//p' "$root/packaging/godot-paradoxware/PKGBUILD")
 
 # The AppImage tool and the runtime it puts in front of the files, pinned.
 tool_url=https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
@@ -52,11 +52,11 @@ rm -rf "$appdir"
 # The editor looks for templates beside itself after looking in the user's folder.
 if [ "${TEMPLATES:-0}" != 0 ]; then
 	fetch "$templates_url" "$templates_sha" "$out/tools/templates.tpz"
-	beside=$appdir/usr/lib/godot-blood/export_templates
+	beside=$appdir/usr/lib/godot-paradoxware/export_templates
 	mkdir -p "$beside"
 	unzip -q "$out/tools/templates.tpz" -d "$beside"
 	templates_version=$(cat "$beside/templates/version.txt")
-	editor_version=$("$appdir/usr/lib/godot-blood/godot-blood" --headless --version | tail -n 1)
+	editor_version=$("$appdir/usr/lib/godot-paradoxware/godot-paradoxware" --headless --version | tail -n 1)
 	case $editor_version in
 		"$templates_version".*) ;;
 		*)
@@ -68,20 +68,20 @@ if [ "${TEMPLATES:-0}" != 0 ]; then
 	[ -z "${CI:-}" ] || rm "$out/tools/templates.tpz"
 fi
 
-cp "$appdir/usr/share/applications/godot-blood.desktop" "$appdir/"
-cp "$appdir/usr/share/icons/hicolor/scalable/apps/godot-blood.svg" "$appdir/"
+cp "$appdir/usr/share/applications/godot-paradoxware.desktop" "$appdir/"
+cp "$appdir/usr/share/icons/hicolor/scalable/apps/godot-paradoxware.svg" "$appdir/"
 cat > "$appdir/AppRun" <<'APPRUN'
 #!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
 # "--claude-setup", run in a project folder, connects Claude Code to the editor.
 if [ "${1:-}" = --claude-setup ]; then
-	exec "$here/usr/bin/godot-blood-claude"
+	exec "$here/usr/bin/godot-paradoxware-claude"
 fi
-exec "$here/usr/lib/godot-blood/godot-blood" "$@"
+exec "$here/usr/lib/godot-paradoxware/godot-paradoxware" "$@"
 APPRUN
 chmod +x "$appdir/AppRun"
 
 # Extract-and-run: build containers have no FUSE to mount the tool with.
 ARCH=x86_64 VERSION="$version-$release" APPIMAGE_EXTRACT_AND_RUN=1 \
 	"$out/tools/appimagetool" --no-appstream --runtime-file "$out/tools/runtime" \
-	"$appdir" "$out/godot-blood-$version-$release-x86_64.AppImage"
+	"$appdir" "$out/godot-paradoxware-$version-$release-x86_64.AppImage"

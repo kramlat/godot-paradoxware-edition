@@ -1,6 +1,6 @@
 # Godot, ParadoxWare Edition
 
-`godot-blood`: a build of the Godot 4.8 editor, with C#, that adds:
+`godot-paradoxware`: a build of the Godot 4.8 editor, with C#, that adds:
 
 - **Four scripting languages:** GDScript, C#, Blood and GDScript++.
 - **Blood scripts.** Write node scripts in [Blood](https://blood-lang.org/).
@@ -49,11 +49,11 @@ Early. It runs on Linux (x86_64) and has been built and tested on a Steam Deck.
 ## Build
 
 There are recipes for three package formats and an AppImage. Each builds from your
-checkout. The packages install `godot-blood` beside any Godot you already have.
+checkout. The packages install `godot-paradoxware` beside any Godot you already have.
 
 | Distribution | Build | Package |
 |---|---|---|
-| Arch and derivatives | `cd packaging/godot-blood && makepkg -si` | installed for you |
+| Arch and derivatives | `cd packaging/godot-paradoxware && makepkg -si` | installed for you |
 | Fedora and other RPM systems | `packaging/rpm/build-rpm.sh` | `packaging/rpm/out/` |
 | Debian and Ubuntu | `packaging/deb/build-deb.sh` | `packaging/deb/out/` |
 | Any distribution | `packaging/appimage/build-appimage.sh` | `packaging/appimage/out/` |
@@ -82,7 +82,7 @@ Actions tab to get them as workflow artifacts instead.
 
 Exporting a game needs templates. Godot's own run neither GDScript++ nor Blood, so
 releases have ours as separate downloads, one for each platform:
-`godot-blood-<version>-templates-<platform>.tpz`.
+`godot-paradoxware-<version>-templates-<platform>.tpz`.
 
 | Download | Architectures | GDScript++ | Blood |
 |---|---|---|---|
@@ -321,7 +321,7 @@ project, using your Claude plan. It can only look unless you tick
 the game.
 
 To use the editor's tools from Claude Code in a terminal instead, open the
-project in godot-blood, then run `godot-blood-claude` in the project folder.
+project in godot-paradoxware, then run `godot-paradoxware-claude` in the project folder.
 
 The MCP server listens on `127.0.0.1` only and needs a per-project token, kept
 in `.godot/blood/`. Set `BLOOD_MCP=0` to turn it off.

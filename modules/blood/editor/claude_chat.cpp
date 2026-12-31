@@ -23,7 +23,7 @@ static const char *READ_TOOLS = "mcp__godot__project_info,mcp__godot__scene_tree
 static const char *CHANGE_TOOLS = "mcp__godot__open_scene,mcp__godot__set_property,mcp__godot__add_node,mcp__godot__delete_node,"
 								  "mcp__godot__attach_script,mcp__godot__save_scene,mcp__godot__run_project,mcp__godot__stop_project";
 
-static const char *SYSTEM_PROMPT = "You are the assistant in a sidebar of the Godot editor (the godot-blood build). "
+static const char *SYSTEM_PROMPT = "You are the assistant in a sidebar of the Godot editor (the godot-paradoxware build). "
 								   "Use the godot tools to look at the open project before answering questions about it. "
 								   "The sidebar shows plain text without Markdown, so keep answers short and plain. "
 								   "If a change is wanted and you have no tool for it, say that \"Allow changes\" is off.";
