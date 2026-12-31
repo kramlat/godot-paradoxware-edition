@@ -6,7 +6,7 @@
 %global __strip /bin/true
 %global _build_id_links none
 
-Name:           godot-paradoxware
+Name:           %{pkg_name}
 Version:        %{pkg_version}
 Release:        %{pkg_release}
 Summary:        Godot editor with C#, Blood scripting, a Scintilla code editor and Claude Code support
@@ -38,9 +38,9 @@ Claude Code work with the open project.
 %{checkout}/packaging/install.sh %{buildroot}
 
 %files
-%{_prefix}/lib/godot-paradoxware
-%{_bindir}/godot-paradoxware
-%{_bindir}/godot-paradoxware-claude
-%{_datadir}/applications/godot-paradoxware.desktop
-%{_datadir}/icons/hicolor/scalable/apps/godot-paradoxware.svg
-%{_datadir}/licenses/godot-paradoxware
+%{_prefix}/lib/%{name}
+%{_bindir}/%{name}
+%{_bindir}/%{name}-claude
+%{_datadir}/applications/%{name}.desktop
+%{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
+%{_datadir}/licenses/%{name}

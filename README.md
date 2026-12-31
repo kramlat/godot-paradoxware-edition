@@ -49,7 +49,14 @@ Early. It runs on Linux (x86_64) and has been built and tested on a Steam Deck.
 ## Build
 
 There are recipes for three package formats and an AppImage. Each builds from your
-checkout. The packages install `godot-paradoxware` beside any Godot you already have.
+checkout. The packages install beside any Godot you already have, under a name that
+follows the git tag, so three editions can sit side by side:
+
+| Built from | Package and command |
+|---|---|
+| A release tag, such as `v4.8` | `godot-paradoxware` |
+| A developer release tag, ending in `-dev`: an unstable preview of the newest additions | `godot-paradoxware-dev` |
+| Anything else, meaning new blood: fast-moving nightly snapshots and fresh `git pull`s, with no promises | `godot-blood` |
 
 | Distribution | Build | Package |
 |---|---|---|
@@ -321,7 +328,8 @@ project, using your Claude plan. It can only look unless you tick
 the game.
 
 To use the editor's tools from Claude Code in a terminal instead, open the
-project in godot-paradoxware, then run `godot-paradoxware-claude` in the project folder.
+project in the editor, then run its `-claude` command (such as
+`godot-paradoxware-claude`) in the project folder.
 
 The MCP server listens on `127.0.0.1` only and needs a per-project token, kept
 in `.godot/blood/`. Set `BLOOD_MCP=0` to turn it off.

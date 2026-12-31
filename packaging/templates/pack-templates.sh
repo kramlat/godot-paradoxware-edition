@@ -11,6 +11,7 @@ built=$(cd "$2" && pwd)
 mkdir -p "$3"
 out=$(cd "$3" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
+name=$("$root/packaging/name.sh")
 
 for platform in linux windows macos ios android web; do
 	ls "$built/$platform"-* >/dev/null 2>&1 || continue
@@ -20,8 +21,8 @@ for platform in linux windows macos ios android web; do
 	# The folder the editor files them under, and the text data for all of them.
 	echo 4.8.stable.mono >"$work/templates/version.txt"
 	cp "$root/engine/thirdparty/icu4c/icudt_godot.dat" "$work/templates/"
-	rm -f "$out/godot-paradoxware-$version-templates-$platform.tpz"
-	(cd "$work" && zip -q -r "$out/godot-paradoxware-$version-templates-$platform.tpz" templates)
+	rm -f "$out/$name-$version-templates-$platform.tpz"
+	(cd "$work" && zip -q -r "$out/$name-$version-templates-$platform.tpz" templates)
 	rm -rf "$work"
 done
 ls -l "$out"

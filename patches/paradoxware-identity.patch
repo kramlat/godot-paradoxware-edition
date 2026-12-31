@@ -1,31 +1,38 @@
 diff --git a/platform/linuxbsd/wayland/display_server_wayland.cpp b/platform/linuxbsd/wayland/display_server_wayland.cpp
-index 2e7eeb8..8729748 100644
+index 2e7eeb8..0965aa3 100644
 --- a/platform/linuxbsd/wayland/display_server_wayland.cpp
 +++ b/platform/linuxbsd/wayland/display_server_wayland.cpp
-@@ -91,11 +91,11 @@ String DisplayServerWayland::_get_app_id_from_context(DisplayServerEnums::Contex
+@@ -90,12 +90,12 @@ String DisplayServerWayland::_get_app_id_from_context(DisplayServerEnums::Contex
+ 	String app_id;
  
  	switch (p_context) {
- 		case DisplayServerEnums::CONTEXT_EDITOR: {
+-		case DisplayServerEnums::CONTEXT_EDITOR: {
 -			app_id = "org.godotengine.Editor";
-+			app_id = "godot-paradoxware";
- 		} break;
- 
+-		} break;
+-
++		case DisplayServerEnums::CONTEXT_EDITOR:
  		case DisplayServerEnums::CONTEXT_PROJECTMAN: {
 -			app_id = "org.godotengine.ProjectManager";
-+			app_id = "godot-paradoxware";
++			// ParadoxWare: the installed name, so that each edition's windows are told
++			// apart. A build run from the checkout counts as godot-blood.
++			const String installed = OS::get_singleton()->get_executable_path().get_file();
++			app_id = installed.begins_with("godot-") ? installed : String("godot-blood");
  		} break;
  
  		case DisplayServerEnums::CONTEXT_ENGINE:
 diff --git a/platform/linuxbsd/x11/display_server_x11.cpp b/platform/linuxbsd/x11/display_server_x11.cpp
-index 4690299..d6956cb 100644
+index 4690299..b4f4551 100644
 --- a/platform/linuxbsd/x11/display_server_x11.cpp
 +++ b/platform/linuxbsd/x11/display_server_x11.cpp
-@@ -5860,7 +5860,7 @@ void DisplayServerX11::_update_context(WindowData &wd) {
+@@ -5860,7 +5860,10 @@ void DisplayServerX11::_update_context(WindowData &wd) {
  				class_str = config_name.utf8();
  			}
  		} else {
 -			class_str = "Godot";
-+			class_str = "godot-paradoxware";
++			// ParadoxWare: the installed name, so that each edition's windows are told
++			// apart. A build run from the checkout counts as godot-blood.
++			const String installed = OS::get_singleton()->get_executable_path().get_file();
++			class_str = String(installed.begins_with("godot-") ? installed : String("godot-blood")).utf8();
  		}
  
  		classHint->res_class = class_str.ptrw();

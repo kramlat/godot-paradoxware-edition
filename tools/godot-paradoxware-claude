@@ -1,9 +1,11 @@
 #!/bin/sh
-# Connects Claude Code to the godot-paradoxware editor for the project in this folder.
+# Connects Claude Code to the editor for the project in this folder.
 set -eu
+# Installed as <editor>-claude, under the edition's name.
+editor=$(basename "$0" -claude)
 dir=.godot/blood
 if [ ! -f "$dir/mcp_token" ] || [ ! -f "$dir/mcp_url" ]; then
-	echo "Open this project in godot-paradoxware once, then run this from its folder." >&2
+	echo "Open this project in $editor once, then run this from its folder." >&2
 	exit 1
 fi
 claude mcp remove --scope local godot >/dev/null 2>&1 || true
