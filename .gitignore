@@ -10,6 +10,9 @@ packaging/*/out/
 __pycache__/
 *.pyc
 *.gen.h
+# Made by Perl scripts that the build does not run, so they are kept here.
+!modules/paint/paint_noise_shader.gen.h
+!modules/vrm/editor/mtoon_shader.gen.h
 *.o
 tests/gdscript/**/.godot/
 *.uid
