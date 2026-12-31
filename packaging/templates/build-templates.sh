@@ -8,6 +8,7 @@
 #   build-templates.sh macos   x86_64|arm64     then  macos universal
 #   build-templates.sh android arm32|arm64|x86_32|x86_64   then  android all
 #   build-templates.sh web     threads|nothreads|dlink|dlink_nothreads
+#   build-templates.sh puredarwin x86_64|arm64  (a macOS template, built on Linux)
 #
 # macOS and Android are too long for one CI job, so each architecture is built
 # into packaging/templates/parts/ and the second command puts them together.
@@ -159,6 +160,26 @@ web-*)
 			custom_modules="$root/modules" production=yes lto=none -j"${JOBS:-4}" $options
 		cp bin/godot.web.template_"$t".wasm32*.zip "$out/web${suffix}_$t.zip"
 	done
+	;;
+puredarwin-x86_64 | puredarwin-arm64)
+	# A macOS template that runs on PureDarwin, not on a Mac: it uses their
+	# libraries. Built on Linux with Nix; see puredarwin-toolchain.sh. OpenGL,
+	# ANGLE and AccessKit are not there yet, which leaves Vulkan.
+	dir=${PUREDARWIN_TOOLCHAIN:-${XDG_DATA_HOME:-$HOME/.local/share}/puredarwin-toolchain}
+	"$root/packaging/templates/puredarwin-toolchain.sh" "$arch" "$dir"
+	export OSXCROSS_ROOT="$dir/$arch"
+	mkdir -p "$out"
+	app=bin/macos_template.app
+	rm -rf "$app"
+	cp -R misc/dist/macos_template.app "$app"
+	mkdir -p "$app/Contents/MacOS"
+	for t in debug release; do
+		build macos "$arch" "$t" osxcross_sdk=darwin20.4 use_volk=yes opengl3=no \
+			angle=no accesskit=no metal=no linkflags=-lpdcompat
+		cp "bin/godot.macos.template_$t.$arch.mono" "$app/Contents/MacOS/godot_macos_$t.$arch"
+	done
+	rm -f "$out/macos.zip"
+	(cd bin && zip -q -r "$out/macos.zip" macos_template.app)
 	;;
 *)
 	echo "Unknown platform: $platform $arch" >&2
