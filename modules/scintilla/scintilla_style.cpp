@@ -1,6 +1,7 @@
 #include "scintilla_style.h"
 
 #include "core/object/class_db.h"
+#include "core/object/editor_language.h"
 #include "core/object/script_language.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
@@ -124,8 +125,9 @@ static void _language_words(const String &p_language, String &r_plain, String &r
 		if (language->get_name() != p_language) {
 			continue;
 		}
-		for (const String &word : language->get_reserved_words()) {
-			if (language->is_control_flow_keyword(word)) {
+		const EditorLanguage *editor_language = language->get_editor_language();
+		for (const String &word : editor_language->get_reserved_words()) {
+			if (editor_language->is_control_flow_keyword(word)) {
 				r_flow += word + " ";
 			} else {
 				r_plain += word + " ";

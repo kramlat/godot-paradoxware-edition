@@ -72,7 +72,7 @@ linux-*)
 	for t in debug release; do
 		# shellcheck disable=SC2086 # the options are separate words
 		build linuxbsd "$arch" "$t" $cross
-		cp "bin/godot.linuxbsd.template_$t.$arch.mono" "$out/linux_$t.$arch"
+		cp "bin/godot.linuxbsd.template_$t.$arch.paradoxware" "$out/linux_$t.$arch"
 	done
 	;;
 windows-*)
@@ -118,7 +118,7 @@ macos-*)
 	for t in debug release; do
 		# shellcheck disable=SC2086
 		build macos "$arch" "$t" $options
-		cp "bin/godot.macos.template_$t.$arch.mono" "$parts/$platform-$arch/godot.$t"
+		cp "bin/godot.macos.template_$t.$arch.paradoxware" "$parts/$platform-$arch/godot.$t"
 	done
 	;;
 android-all)
@@ -176,7 +176,7 @@ puredarwin-x86_64 | puredarwin-arm64)
 	for t in debug release; do
 		build macos "$arch" "$t" osxcross_sdk=darwin20.4 use_volk=yes opengl3=no \
 			angle=no accesskit=no metal=no linkflags=-lpdcompat
-		cp "bin/godot.macos.template_$t.$arch.mono" "$app/Contents/MacOS/godot_macos_$t.$arch"
+		cp "bin/godot.macos.template_$t.$arch.paradoxware" "$app/Contents/MacOS/godot_macos_$t.$arch"
 	done
 	rm -f "$out/macos.zip"
 	(cd bin && zip -q -r "$out/macos.zip" macos_template.app)

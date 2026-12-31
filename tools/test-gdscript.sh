@@ -3,7 +3,7 @@
 # other than the build in engine/bin.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-godot=${1:-$root/engine/bin/godot.linuxbsd.editor.x86_64.mono}
+godot=${1:-$root/engine/bin/godot.linuxbsd.editor.x86_64.paradoxware}
 status=0
 for test in "$root"/tests/gdscript/*.gd "$root"/tests/gdscript/*.gdp "$root"/tests/gdscript/compat/*.gd; do
 	name=$(basename "$test")

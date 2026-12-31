@@ -92,10 +92,22 @@ public:
 	~BloodInstance() { _drop_state(); }
 };
 
+#ifdef TOOLS_ENABLED
+// What the script editor needs to know about Blood.
+class BloodEditorLanguage : public EditorLanguage {
+public:
+	virtual const Vector<String> get_reserved_words() const override;
+	virtual bool is_control_flow_keyword(const String &p_string) const override;
+	virtual const Vector<String> get_comment_delimiters() const override { return { "//" }; }
+	virtual const Vector<String> get_doc_comment_delimiters() const override { return { "///" }; }
+	virtual const Vector<String> get_string_delimiters() const override { return { "\" \"" }; }
+};
+#endif
+
 class BloodLanguage : public ScriptLanguage {
 	static BloodLanguage *singleton;
 #ifdef TOOLS_ENABLED
-	EditorLanguage editor_language;
+	mutable BloodEditorLanguage editor_language;
 #endif
 
 public:
@@ -109,14 +121,9 @@ public:
 	virtual void finish() override {}
 
 #ifdef TOOLS_ENABLED
-	virtual EditorLanguage *get_editor_language() override { return &editor_language; }
+	virtual EditorLanguage *get_editor_language() const override { return &editor_language; }
 #endif
 
-	virtual Vector<String> get_reserved_words() const override;
-	virtual bool is_control_flow_keyword(const String &p_string) const override;
-	virtual Vector<String> get_comment_delimiters() const override { return { "//" }; }
-	virtual Vector<String> get_doc_comment_delimiters() const override { return { "///" }; }
-	virtual Vector<String> get_string_delimiters() const override { return { "\" \"" }; }
 	virtual Ref<Script> make_template(const String &p_template, const String &p_class_name, const String &p_base_class_name) const override;
 	virtual Vector<ScriptTemplate> get_built_in_templates(const StringName &p_object) override;
 	virtual bool is_using_templates() override { return true; }

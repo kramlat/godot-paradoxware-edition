@@ -21,7 +21,7 @@ runs:
       shell: bash
       run: |
         tools/prepare-engine.sh
-        version=$(sed -n 's/^pkgver=//p' packaging/godot-blood/PKGBUILD)-$(sed -n 's/^pkgrel=//p' packaging/godot-blood/PKGBUILD)
+        version=$(sed -n 's/^pkgver=//p' packaging/godot-paradoxware/PKGBUILD)-$(sed -n 's/^pkgrel=//p' packaging/godot-paradoxware/PKGBUILD)
         packaging/templates/pack-templates.sh "$version" built packs
     - uses: actions/upload-artifact@v4
       with:

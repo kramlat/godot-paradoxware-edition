@@ -1,31 +1,66 @@
+diff --git a/modules/mono/config.py b/modules/mono/config.py
+index c6017b6..791353f 100644
+--- a/modules/mono/config.py
++++ b/modules/mono/config.py
+@@ -11,7 +11,9 @@ def configure(env):
+         print("The 'mono' module does not currently support building for this platform. Aborting.")
+         sys.exit(255)
+ 
+-    env.add_module_version_string("mono")
++    # ParadoxWare: "paradoxware", so this build's version, export templates and file
++    # names are never taken for the official .NET editor's.
++    env.add_module_version_string("paradoxware")
+ 
+ 
+ def get_doc_classes():
 diff --git a/platform/linuxbsd/wayland/display_server_wayland.cpp b/platform/linuxbsd/wayland/display_server_wayland.cpp
-index 2e7eeb8..fe407ca 100644
+index 8de5e16..b5fac4a 100644
 --- a/platform/linuxbsd/wayland/display_server_wayland.cpp
 +++ b/platform/linuxbsd/wayland/display_server_wayland.cpp
-@@ -91,11 +91,11 @@ String DisplayServerWayland::_get_app_id_from_context(DisplayServerEnums::Contex
+@@ -90,12 +90,12 @@ String DisplayServerWayland::_get_app_id_from_context(DisplayServerEnums::Contex
+ 	String app_id;
  
  	switch (p_context) {
- 		case DisplayServerEnums::CONTEXT_EDITOR: {
+-		case DisplayServerEnums::CONTEXT_EDITOR: {
 -			app_id = "org.godotengine.Editor";
-+			app_id = "godot-blood";
- 		} break;
- 
+-		} break;
+-
++		case DisplayServerEnums::CONTEXT_EDITOR:
  		case DisplayServerEnums::CONTEXT_PROJECTMAN: {
 -			app_id = "org.godotengine.ProjectManager";
-+			app_id = "godot-blood";
++			// ParadoxWare: the installed name, so that each edition's windows are told
++			// apart. A build run from the checkout counts as godot-blood.
++			const String installed = OS::get_singleton()->get_executable_path().get_file();
++			app_id = installed.begins_with("godot-") ? installed : String("godot-blood");
  		} break;
  
  		case DisplayServerEnums::CONTEXT_ENGINE:
 diff --git a/platform/linuxbsd/x11/display_server_x11.cpp b/platform/linuxbsd/x11/display_server_x11.cpp
-index 4690299..06f7578 100644
+index d7d1963..7ad934b 100644
 --- a/platform/linuxbsd/x11/display_server_x11.cpp
 +++ b/platform/linuxbsd/x11/display_server_x11.cpp
-@@ -5860,7 +5860,7 @@ void DisplayServerX11::_update_context(WindowData &wd) {
+@@ -5940,7 +5940,10 @@ void DisplayServerX11::_update_context(WindowData &wd) {
  				class_str = config_name.utf8();
  			}
  		} else {
 -			class_str = "Godot";
-+			class_str = "godot-blood";
++			// ParadoxWare: the installed name, so that each edition's windows are told
++			// apart. A build run from the checkout counts as godot-blood.
++			const String installed = OS::get_singleton()->get_executable_path().get_file();
++			class_str = String(installed.begins_with("godot-") ? installed : String("godot-blood")).utf8();
  		}
  
  		classHint->res_class = class_str.ptrw();
+diff --git a/platform/macos/platform_macos_builders.py b/platform/macos/platform_macos_builders.py
+index 8dfdf98..86cff8b 100644
+--- a/platform/macos/platform_macos_builders.py
++++ b/platform/macos/platform_macos_builders.py
+@@ -43,7 +43,7 @@ def generate_bundle(target, source, env):
+             os.mkdir(app_dir + "/Contents/MacOS")
+         if target_bin != "":
+             shutil.copy(target_bin, app_dir + "/Contents/MacOS/Godot")
+-        if "mono" in env.module_version_string:
++        if env["module_mono_enabled"]:
+             shutil.copytree(env.Dir("#bin/GodotSharp").abspath, app_dir + "/Contents/Resources/GodotSharp")
+         version = get_version_info("", True)
+         with open(env.Dir("#misc/dist/macos").abspath + "/editor_info_plist.template", "rt", encoding="utf-8") as fin:

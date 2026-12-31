@@ -136,17 +136,19 @@ Variant BloodInstance::callp(const StringName &p_method, const Variant **p_args,
 
 // ---- language ----
 
-Vector<String> BloodLanguage::get_reserved_words() const {
+#ifdef TOOLS_ENABLED
+const Vector<String> BloodEditorLanguage::get_reserved_words() const {
 	return { "namespace", "pub", "priv", "fn", "struct", "enum", "let", "if", "else", "match", "for", "while", "loop",
 		"in", "is", "return", "break", "continue", "needs", "fails", "fail", "provide", "service", "layer", "extern",
 		"trait", "impl", "move", "mut", "test", "type", "where", "requires", "ensures", "try", "catch", "defer",
 		"errdefer", "true", "false", "linear", "shareable", "default", "from", "view", "with" };
 }
 
-bool BloodLanguage::is_control_flow_keyword(const String &p_string) const {
+bool BloodEditorLanguage::is_control_flow_keyword(const String &p_string) const {
 	return p_string == "if" || p_string == "else" || p_string == "match" || p_string == "for" || p_string == "while" ||
 			p_string == "loop" || p_string == "return" || p_string == "break" || p_string == "continue";
 }
+#endif
 
 String BloodLanguage::make_source(const String &p_name) {
 	return "namespace game." + p_name.to_snake_case().validate_ascii_identifier() + "\n\n"

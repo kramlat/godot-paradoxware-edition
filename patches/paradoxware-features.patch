@@ -1,5 +1,5 @@
 diff --git a/editor/asset_library/editor_asset_installer.cpp b/editor/asset_library/editor_asset_installer.cpp
-index e949a96..24ba3b6 100644
+index 5b3dca4..0f7b6e1 100644
 --- a/editor/asset_library/editor_asset_installer.cpp
 +++ b/editor/asset_library/editor_asset_installer.cpp
 @@ -665,6 +665,7 @@ void EditorAssetInstaller::_notification(int p_what) {
@@ -11,10 +11,10 @@ index e949a96..24ba3b6 100644
  					extension_icon_map["cs"] = get_editor_theme_icon(SNAME("CSharpScript"));
  				} else {
 diff --git a/editor/editor_node.cpp b/editor/editor_node.cpp
-index 1b54715..58eeadc 100644
+index fc768f6..0167dca 100644
 --- a/editor/editor_node.cpp
 +++ b/editor/editor_node.cpp
-@@ -6759,7 +6759,7 @@ void EditorNode::run_editor_script(const Ref<Script> &p_script) {
+@@ -6793,7 +6793,7 @@ void EditorNode::run_editor_script(const Ref<Script> &p_script) {
  	if (!p_script->is_tool()) {
  		is_runnable = false;
  
@@ -24,10 +24,10 @@ index 1b54715..58eeadc 100644
  		} else if (p_script->get_class() == "CSharpScript") {
  			EditorToaster::get_singleton()->popup_str(TTR("Cannot run the script because it's not a tool script (add the [Tool] attribute above the class definition)."), EditorToaster::SEVERITY_WARNING);
 diff --git a/editor/export/editor_export_platform.cpp b/editor/export/editor_export_platform.cpp
-index 184ff10..f994e6f 100644
+index cbad34d..0a98828 100644
 --- a/editor/export/editor_export_platform.cpp
 +++ b/editor/export/editor_export_platform.cpp
-@@ -606,6 +606,11 @@ String EditorExportPlatform::find_export_template(const String &p_template_file_
+@@ -601,6 +601,11 @@ String EditorExportPlatform::find_export_template(const String &p_template_file_
  		return template_path;
  	}
  
@@ -39,7 +39,7 @@ index 184ff10..f994e6f 100644
  	// Not found.
  	if (r_err) {
  		*r_err += TTR("No export template found at the expected path:") + "\n" + template_path + "\n";
-@@ -1174,6 +1179,10 @@ Dictionary EditorExportPlatform::get_internal_export_files(const Ref<EditorExpor
+@@ -1169,6 +1174,10 @@ Dictionary EditorExportPlatform::get_internal_export_files(const Ref<EditorExpor
  				} else {
  					String current_version = GODOT_VERSION_FULL_CONFIG;
  					String template_path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(current_version);
@@ -51,7 +51,7 @@ index 184ff10..f994e6f 100644
  						template_path = p_preset->get("custom_template/debug").operator String().get_base_dir();
  					} else if (!p_debug && p_preset->has("custom_template/release") && p_preset->get("custom_template/release") != "") {
 diff --git a/editor/export/export_template_manager.cpp b/editor/export/export_template_manager.cpp
-index 0a84d82..c826856 100644
+index eee7441..0f97241 100644
 --- a/editor/export/export_template_manager.cpp
 +++ b/editor/export/export_template_manager.cpp
 @@ -642,7 +642,7 @@ void ExportTemplateManager::_update_template_tree() {
@@ -111,7 +111,7 @@ index b0d38d8..ca8899a 100644
  	String get_default_java_sdk_path() const;
  	String get_default_android_sdk_path() const;
 diff --git a/editor/inspector/editor_preview_plugins.cpp b/editor/inspector/editor_preview_plugins.cpp
-index 1e54f6d..d05fa17 100644
+index 78f2e63..0a7826a 100644
 --- a/editor/inspector/editor_preview_plugins.cpp
 +++ b/editor/inspector/editor_preview_plugins.cpp
 @@ -503,7 +503,7 @@ Ref<Texture2D> EditorScriptPreviewPlugin::generate_from_path(const String &p_pat
@@ -120,14 +120,14 @@ index 1e54f6d..d05fa17 100644
  
 -	ScriptLanguage *lang = ScriptServer::get_language_for_extension(p_path.get_extension());
 +	ScriptLanguage *lang = ScriptServer::get_language_for_extension(p_path.has_extension("gdp") ? String("gd") : p_path.get_extension());
- 	return _generate_from_source_code(lang, code, p_size, p_metadata);
+ 	return _generate_from_source_code(lang ? lang->get_editor_language() : nullptr, code, p_size, p_metadata);
  }
  
 diff --git a/editor/script/script_create_dialog.cpp b/editor/script/script_create_dialog.cpp
-index 8555511..d47f814 100644
+index 73c8376..b232c04 100644
 --- a/editor/script/script_create_dialog.cpp
 +++ b/editor/script/script_create_dialog.cpp
-@@ -154,6 +154,10 @@ void ScriptCreateDialog::_notification(int p_what) {
+@@ -155,6 +155,10 @@ void ScriptCreateDialog::_notification(int p_what) {
  				}
  			}
  
@@ -138,7 +138,7 @@ index 8555511..d47f814 100644
  			path_button->set_button_icon(get_editor_theme_icon(SNAME("Folder")));
  			parent_browse_button->set_button_icon(get_editor_theme_icon(SNAME("Folder")));
  			parent_search_button->set_button_icon(get_editor_theme_icon(SNAME("ClassList")));
-@@ -161,6 +165,19 @@ void ScriptCreateDialog::_notification(int p_what) {
+@@ -162,6 +166,19 @@ void ScriptCreateDialog::_notification(int p_what) {
  	}
  }
  
@@ -158,16 +158,16 @@ index 8555511..d47f814 100644
  void ScriptCreateDialog::_path_hbox_sorted() {
  	if (is_visible()) {
  		int filename_start_pos = file_path->get_text().rfind_char('/') + 1;
-@@ -191,7 +208,7 @@ String ScriptCreateDialog::_adjust_file_path(const String &p_base_path) const {
+@@ -192,7 +209,7 @@ String ScriptCreateDialog::_adjust_file_path(const String &p_base_path) const {
  	String base_dir = p_base_path.get_base_dir();
  	String file_name = p_base_path.get_file().get_basename();
- 	file_name = EditorNode::adjust_script_name_casing(file_name, language->preferred_file_name_casing());
+ 	file_name = EditorNode::adjust_script_name_casing(file_name, static_cast<ScriptLanguage::ScriptNameCasing>(language->get_editor_language()->get_preferred_file_name_casing()));
 -	String extension = language->get_extension();
 +	String extension = _get_item_extension(language_menu->get_selected());
  	return base_dir.path_join(file_name + "." + extension);
  }
  
-@@ -284,7 +301,7 @@ String ScriptCreateDialog::_validate_path(const String &p_path, bool p_file_must
+@@ -285,7 +302,7 @@ String ScriptCreateDialog::_validate_path(const String &p_path, bool p_file_must
  	bool found = false;
  	bool match = false;
  	for (int l = 0; l < language_menu->get_item_count(); l++) {
@@ -176,7 +176,7 @@ index 8555511..d47f814 100644
  			found = true;
  			match = l == language_menu->get_selected();
  			break;
-@@ -299,7 +316,7 @@ String ScriptCreateDialog::_validate_path(const String &p_path, bool p_file_must
+@@ -300,7 +317,7 @@ String ScriptCreateDialog::_validate_path(const String &p_path, bool p_file_must
  	}
  
  	// Let ScriptLanguage do custom validation.
@@ -185,7 +185,7 @@ index 8555511..d47f814 100644
  }
  
  void ScriptCreateDialog::_parent_name_changed(const String &p_parent) {
-@@ -380,7 +397,13 @@ void ScriptCreateDialog::_create_new() {
+@@ -381,7 +398,13 @@ void ScriptCreateDialog::_create_new() {
  	}
  
  	String class_name = file_path->get_text().get_file().get_basename();
@@ -200,7 +200,7 @@ index 8555511..d47f814 100644
  
  	if (is_built_in) {
  		scr->set_name(built_in_name->get_text());
-@@ -415,13 +438,14 @@ void ScriptCreateDialog::_load_exist() {
+@@ -416,13 +439,14 @@ void ScriptCreateDialog::_load_exist() {
  }
  
  void ScriptCreateDialog::_language_changed(int l) {
@@ -217,7 +217,7 @@ index 8555511..d47f814 100644
  	if (!supports_built_in) {
  		is_built_in = false;
  	}
-@@ -469,7 +493,7 @@ void ScriptCreateDialog::_browse_path(bool browse_parent, bool p_save) {
+@@ -470,7 +494,7 @@ void ScriptCreateDialog::_browse_path(bool browse_parent, bool p_save) {
  	file_browse->set_customization_flag_enabled(FileDialog::CUSTOMIZATION_OVERWRITE_WARNING, false);
  
  	file_browse->clear_filters();
@@ -226,7 +226,7 @@ index 8555511..d47f814 100644
  
  	file_browse->set_current_path(file_path->get_text());
  	file_browse->popup_file_dialog();
-@@ -905,6 +929,10 @@ ScriptCreateDialog::ScriptCreateDialog() {
+@@ -901,6 +925,10 @@ ScriptCreateDialog::ScriptCreateDialog() {
  			default_language = i;
  		}
  	}
@@ -238,10 +238,10 @@ index 8555511..d47f814 100644
  		// Edge Case 1: No scripting languages exist at all.
  		get_ok_button()->set_disabled(true); // Explicitly disable the confirmation button to prevent downstream crashes.
 diff --git a/editor/script/script_create_dialog.h b/editor/script/script_create_dialog.h
-index 9ce554e..897d717 100644
+index 4b436dc..3a2cd7f 100644
 --- a/editor/script/script_create_dialog.h
 +++ b/editor/script/script_create_dialog.h
-@@ -78,6 +78,9 @@ class ScriptCreateDialog : public ConfirmationDialog {
+@@ -79,6 +79,9 @@ class ScriptCreateDialog : public ConfirmationDialog {
  	bool built_in_enabled = true;
  	bool load_enabled = true;
  	int default_language;
@@ -252,10 +252,10 @@ index 9ce554e..897d717 100644
  	bool missing_base_dir = false;
  
 diff --git a/editor/script/script_editor_plugin.cpp b/editor/script/script_editor_plugin.cpp
-index 348df2c..4afb93a 100644
+index 84f2b86..0922d20 100644
 --- a/editor/script/script_editor_plugin.cpp
 +++ b/editor/script/script_editor_plugin.cpp
-@@ -4546,7 +4546,7 @@ ScriptEditor::ScriptEditor() {
+@@ -4730,7 +4730,7 @@ ScriptEditor::ScriptEditor() {
  	script_editor = this;
  
  	script_container = memnew(DocumentEditorContainer(true, "ScriptEditor", "script_editor_cache.cfg"));
@@ -265,10 +265,10 @@ index 348df2c..4afb93a 100644
  	connect("_focused", callable_mp(script_container, &DocumentEditorContainer::focus_active_editor));
  
 diff --git a/editor/settings/editor_settings.cpp b/editor/settings/editor_settings.cpp
-index 8c5d97e..156dcf0 100644
+index 85684b5..45caff4 100644
 --- a/editor/settings/editor_settings.cpp
 +++ b/editor/settings/editor_settings.cpp
-@@ -731,8 +731,9 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
+@@ -729,8 +729,9 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
  	// FileSystem
  	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_RANGE, "docks/filesystem/thumbnail_size", 64, "32,224,16")
  	_initial_set("docks/filesystem/always_show_folders", true);
@@ -457,19 +457,20 @@ index 0000000..f0d217f
 +	</tutorials>
 +</class>
 diff --git a/modules/gdscript/editor/gdscript_highlighter.cpp b/modules/gdscript/editor/gdscript_highlighter.cpp
-index 96d8d8d..23fcd1e 100644
+index d51e403..ef74298 100644
 --- a/modules/gdscript/editor/gdscript_highlighter.cpp
 +++ b/modules/gdscript/editor/gdscript_highlighter.cpp
-@@ -30,6 +30,8 @@
+@@ -30,6 +30,9 @@
  
  #include "gdscript_highlighter.h"
  
 +#include "modules/gdscript/gdscript_plus.h"
 +
- #include "../gdscript.h"
++#include "../gdscript.h"
  #include "../gdscript_tokenizer.h"
- 
-@@ -829,6 +831,17 @@ void GDScriptSyntaxHighlighter::_update_cache() {
+ #include "../gdscript_utility_functions.h"
+ #include "gdscript_editor_language.h"
+@@ -830,6 +833,17 @@ void GDScriptSyntaxHighlighter::_update_cache() {
  	}
  
  	// Highlight `set` and `get` as "keywords" with the function color to avoid conflicts with method calls.
@@ -500,7 +501,7 @@ index f191354..0128e3e 100644
  
  Error GDScriptEditorTranslationParserPlugin::parse_file(const String &p_path, Vector<Vector<String>> *r_translations) {
 diff --git a/modules/gdscript/gdscript.cpp b/modules/gdscript/gdscript.cpp
-index 053127a..e37b17d 100644
+index 51b922f..f6eaf9f 100644
 --- a/modules/gdscript/gdscript.cpp
 +++ b/modules/gdscript/gdscript.cpp
 @@ -30,9 +30,14 @@
@@ -844,7 +845,7 @@ index 053127a..e37b17d 100644
  	//@TODO make thread safe
  	return instance;
  }
-@@ -810,6 +1120,7 @@ Error GDScript::reload(bool p_keep_state) {
+@@ -806,6 +1116,7 @@ Error GDScript::reload(bool p_keep_state) {
  
  	valid = false;
  	GDScriptParser parser;
@@ -852,7 +853,7 @@ index 053127a..e37b17d 100644
  	Error err;
  	if (!binary_tokens.is_empty()) {
  		err = parser.parse_binary(binary_tokens, path);
-@@ -943,7 +1254,7 @@ Variant GDScript::callp(const StringName &p_method, const Variant **p_args, int
+@@ -945,7 +1256,7 @@ Variant GDScript::callp(const StringName &p_method, const Variant **p_args, int
  					return "Can't call non-static function '" + String(p_method) + "' in script.";
  				}
  
@@ -861,7 +862,7 @@ index 053127a..e37b17d 100644
  			}
  		}
  		top = top->base.ptr();
-@@ -1566,11 +1877,32 @@ bool GDScriptInstance::set(const StringName &p_name, const Variant &p_value) {
+@@ -1570,11 +1881,32 @@ bool GDScriptInstance::set(const StringName &p_name, const Variant &p_value) {
  				}
  				value = &tmp;
  			}
@@ -894,7 +895,7 @@ index 053127a..e37b17d 100644
  			} else {
  				members[member->index] = *value;
  				return true;
-@@ -1968,14 +2300,16 @@ Variant GDScriptInstance::callp(const StringName &p_method, const Variant **p_ar
+@@ -1961,14 +2293,16 @@ Variant GDScriptInstance::callp(const StringName &p_method, const Variant **p_ar
  		// Call implicit ready first, including for the super classes recursively.
  		_call_implicit_ready_recursively(sptr);
  	}
@@ -918,7 +919,7 @@ index 053127a..e37b17d 100644
  	}
  
  	r_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
-@@ -2034,6 +2368,17 @@ String GDScriptInstance::to_string(bool *r_valid) {
+@@ -2027,6 +2361,17 @@ String GDScriptInstance::to_string(bool *r_valid) {
  			return ret.operator String();
  		}
  	}
@@ -936,9 +937,9 @@ index 053127a..e37b17d 100644
  	if (r_valid) {
  		*r_valid = false;
  	}
-@@ -2751,7 +3096,7 @@ bool GDScriptLanguage::is_control_flow_keyword(const String &p_keyword) const {
- }
+@@ -2672,7 +3017,7 @@ void GDScriptLanguage::frame() {
  
+ /* EDITOR FUNCTIONS */
  bool GDScriptLanguage::handles_global_class_type(const String &p_type) const {
 -	return p_type == "GDScript";
 +	return GDPlus::is_script_type(p_type);
@@ -946,10 +947,10 @@ index 053127a..e37b17d 100644
  
  String GDScriptLanguage::get_global_class_name(const String &p_path, String *r_base_type, String *r_icon_path, bool *r_is_abstract, bool *r_is_tool) const {
 diff --git a/modules/gdscript/gdscript.h b/modules/gdscript/gdscript.h
-index 330120b..b54c2e1 100644
+index 53f1edf..d7e592e 100644
 --- a/modules/gdscript/gdscript.h
 +++ b/modules/gdscript/gdscript.h
-@@ -182,6 +182,39 @@ private:
+@@ -184,6 +184,39 @@ private:
  	SelfList<GDScriptFunctionState>::List pending_func_states;
  
  	GDScriptFunction *_super_constructor(GDScript *p_script);
@@ -989,7 +990,7 @@ index 330120b..b54c2e1 100644
  	void _super_implicit_constructor(GDScript *p_script, GDScriptInstance *p_instance, Callable::CallError &r_error);
  	GDScriptInstance *_create_instance(const Variant **p_args, int p_argcount, Object *p_owner, Callable::CallError &r_error);
  
-@@ -336,6 +369,12 @@ public:
+@@ -338,6 +371,12 @@ public:
  	~GDScript();
  };
  
@@ -1002,7 +1003,7 @@ index 330120b..b54c2e1 100644
  class GDScriptInstance : public ScriptInstance {
  	friend class GDScript;
  	friend class GDScriptFunction;
-@@ -355,6 +394,22 @@ class GDScriptInstance : public ScriptInstance {
+@@ -357,6 +396,22 @@ class GDScriptInstance : public ScriptInstance {
  	// Replacing `SelfList` with a better implementation could save 16bytes from the self and list pointer.
  	SelfList<GDScriptInstance> script_instance_list; // Linked list of instances with the same script.
  
@@ -1026,7 +1027,7 @@ index 330120b..b54c2e1 100644
  
  public:
 diff --git a/modules/gdscript/gdscript_analyzer.cpp b/modules/gdscript/gdscript_analyzer.cpp
-index 3bb7b87..87eb8ab 100644
+index 4130f06..5a58912 100644
 --- a/modules/gdscript/gdscript_analyzer.cpp
 +++ b/modules/gdscript/gdscript_analyzer.cpp
 @@ -29,6 +29,8 @@
@@ -1086,8 +1087,8 @@ index 3bb7b87..87eb8ab 100644
 +	if (first_id->suite && first_id->suite->has_local(first) && !(sized_name && first_id->suite->get_local(first).type != GDScriptParser::SuiteNode::Local::CONSTANT)) {
  		const GDScriptParser::SuiteNode::Local &local = first_id->suite->get_local(first);
  		if (local.type == GDScriptParser::SuiteNode::Local::CONSTANT) {
- 			result = local.get_datatype();
-@@ -794,6 +801,9 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+ 			local.constant->usages++;
+@@ -795,6 +802,9 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
  
  			if (builtin_type == Variant::ARRAY) {
  				GDScriptParser::DataType container_type = type_from_metatype(resolve_datatype(p_type->get_container_type_or_null(0)));
@@ -1097,7 +1098,7 @@ index 3bb7b87..87eb8ab 100644
  				if (container_type.kind != GDScriptParser::DataType::VARIANT) {
  					container_type.is_constant = false;
  					result.set_container_element_type(0, container_type);
-@@ -806,6 +816,9 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+@@ -807,6 +817,9 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
  					result.set_container_element_type(0, key_type);
  				}
  				GDScriptParser::DataType value_type = type_from_metatype(resolve_datatype(p_type->get_container_type_or_null(1)));
@@ -1107,7 +1108,7 @@ index 3bb7b87..87eb8ab 100644
  				if (value_type.kind != GDScriptParser::DataType::VARIANT) {
  					value_type.is_constant = false;
  					result.set_container_element_type(1, value_type);
-@@ -821,7 +834,7 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+@@ -822,7 +835,7 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
  				result = parser->head->self_type;
  			} else {
  				const String path = ScriptServer::get_global_class_path(first);
@@ -1116,7 +1117,7 @@ index 3bb7b87..87eb8ab 100644
  					Ref<GDScriptParserRef> ref = parser->get_depended_parser_for(path);
  					if (ref.is_null() || ref->raise_status(GDScriptParserRef::INHERITANCE_SOLVED) != OK) {
  						push_error(vformat(R"(Could not parse global class "%s" from "%s".)", first, ScriptServer::get_global_class_path(first)), p_type);
-@@ -847,7 +860,7 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+@@ -848,7 +861,7 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
  						}
  					}
  				}
@@ -1125,7 +1126,7 @@ index 3bb7b87..87eb8ab 100644
  				script_path = autoload.path;
  			}
  			if (script_path.is_empty()) {
-@@ -890,6 +903,7 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+@@ -891,6 +904,7 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
  					resolve_class_member(script_class, first, p_type);
  
  					GDScriptParser::ClassNode::Member member = script_class->get_member(first);
@@ -1133,7 +1134,7 @@ index 3bb7b87..87eb8ab 100644
  					switch (member.type) {
  						case GDScriptParser::ClassNode::Member::CLASS:
  							result = member.get_datatype();
-@@ -921,6 +935,9 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+@@ -922,6 +936,9 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
  							}
  							[[fallthrough]];
  						default:
@@ -1143,7 +1144,7 @@ index 3bb7b87..87eb8ab 100644
  							push_error(vformat(R"("%s" is a %s, so it can't be used as a type.)", first, member.get_type_name()), p_type);
  							return bad_type;
  					}
-@@ -929,6 +946,13 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
+@@ -930,6 +947,13 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
  		}
  	}
  
@@ -1157,7 +1158,7 @@ index 3bb7b87..87eb8ab 100644
  	if (!result.is_set()) {
  		push_error(vformat(R"(Could not find type "%s" in the current scope.)", first), p_type);
  		return bad_type;
-@@ -1338,11 +1362,29 @@ void GDScriptAnalyzer::resolve_class_interface(GDScriptParser::ClassNode *p_clas
+@@ -1339,11 +1363,29 @@ void GDScriptAnalyzer::resolve_class_interface(GDScriptParser::ClassNode *p_clas
  		if (base_type.kind == GDScriptParser::DataType::CLASS) {
  			GDScriptParser::ClassNode *base_class = base_type.class_type;
  			resolve_class_interface(base_class, p_class);
@@ -1187,7 +1188,7 @@ index 3bb7b87..87eb8ab 100644
  #ifdef DEBUG_ENABLED
  			if (!has_static_data) {
  				GDScriptParser::ClassNode::Member member = p_class->members[i];
-@@ -1353,6 +1395,10 @@ void GDScriptAnalyzer::resolve_class_interface(GDScriptParser::ClassNode *p_clas
+@@ -1354,6 +1396,10 @@ void GDScriptAnalyzer::resolve_class_interface(GDScriptParser::ClassNode *p_clas
  #endif // DEBUG_ENABLED
  		}
  
@@ -1198,16 +1199,16 @@ index 3bb7b87..87eb8ab 100644
  #ifdef DEBUG_ENABLED
  		if (!has_static_data && p_class->annotated_static_unload) {
  			GDScriptParser::Node *static_unload = nullptr;
-@@ -1883,7 +1929,7 @@ void GDScriptAnalyzer::resolve_function_signature(GDScriptParser::FunctionNode *
- 		int default_par_count = 0;
- 		BitField<MethodFlags> method_flags = {};
- 		StringName native_base;
--		if (!p_is_lambda && get_function_signature(p_function, false, base_type, function_name, parent_return_type, parameters_types, default_par_count, method_flags, &native_base)) {
-+		if (!p_is_lambda && !p_function->is_overload && get_function_signature(p_function, false, base_type, function_name, parent_return_type, parameters_types, default_par_count, method_flags, &native_base)) {
- 			bool valid = p_function->is_static == method_flags.has_flag(METHOD_FLAG_STATIC);
+@@ -1864,7 +1910,7 @@ void GDScriptAnalyzer::resolve_function_signature(GDScriptParser::FunctionNode *
+ 		int parent_default_argc = 0;
+ 		BitField<MethodFlags> parent_flags = {};
+ 		StringName parent_native_type;
+-		bool is_override = !p_is_lambda && get_function_signature(p_function, false, type_from_metatype(parser->current_class->base_type), function_name, parent_return_type, parent_args, parent_default_argc, parent_flags, &parent_native_type);
++		bool is_override = !p_is_lambda && !p_function->is_overload && get_function_signature(p_function, false, type_from_metatype(parser->current_class->base_type), function_name, parent_return_type, parent_args, parent_default_argc, parent_flags, &parent_native_type);
  
- 			if (p_function->return_type == nullptr) {
-@@ -2207,6 +2253,10 @@ void GDScriptAnalyzer::resolve_assignable(GDScriptParser::AssignableNode *p_assi
+ 		// Determine the return type.
+ 		if (p_function->return_type != nullptr) {
+@@ -2146,6 +2192,10 @@ void GDScriptAnalyzer::resolve_assignable(GDScriptParser::AssignableNode *p_assi
  
  		if (has_specified_type && p_assignable->initializer->is_constant) {
  			update_const_expression_builtin_type(p_assignable->initializer, specified_type, "assign");
@@ -1218,7 +1219,7 @@ index 3bb7b87..87eb8ab 100644
  		}
  		GDScriptParser::DataType initializer_type = p_assignable->initializer->type_constraint;
  
-@@ -3297,6 +3347,265 @@ const char *check_for_renamed_identifier(String identifier, GDScriptParser::Node
+@@ -3236,6 +3286,265 @@ const char *check_for_renamed_identifier(String identifier, GDScriptParser::Node
  }
  #endif // SUGGEST_GODOT4_RENAMES
  
@@ -1483,8 +1484,8 @@ index 3bb7b87..87eb8ab 100644
 +
  void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_await, bool p_is_root) {
  	bool all_is_constant = true;
- 	HashMap<int, GDScriptParser::ArrayNode *> arrays; // For array literal to potentially type when passing.
-@@ -3506,7 +3815,8 @@ void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_a
+ 	for (GDScriptParser::ExpressionNode *arg : p_call->arguments) {
+@@ -3438,7 +3747,8 @@ void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_a
  
  			p_call->type_constraint = call_type;
  			return;
@@ -1494,7 +1495,7 @@ index 3bb7b87..87eb8ab 100644
  			MethodInfo function_info = GDScriptUtilityFunctions::get_function_info(function_name);
  
  			if (!p_is_root && !p_is_await && function_info.return_val.type == Variant::NIL && ((function_info.return_val.usage & PROPERTY_USAGE_NIL_IS_VARIANT) == 0)) {
-@@ -3556,6 +3866,7 @@ void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_a
+@@ -3488,6 +3798,7 @@ void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_a
  				validate_call_arg(function_info, p_call);
  			}
  			p_call->type_constraint = type_from_property(function_info.return_val, false, p_call);
@@ -1502,7 +1503,7 @@ index 3bb7b87..87eb8ab 100644
  			return;
  		} else if (Variant::has_utility_function(function_name)) {
  			MethodInfo function_info = info_from_utility_func(function_name);
-@@ -3964,7 +4275,7 @@ GDScriptParser::DataType GDScriptAnalyzer::make_global_class_meta_type(const Str
+@@ -3882,7 +4193,7 @@ GDScriptParser::DataType GDScriptAnalyzer::make_global_class_meta_type(const Str
  	GDScriptParser::DataType type;
  
  	const String path = ScriptServer::get_global_class_path(p_class_name);
@@ -1511,7 +1512,7 @@ index 3bb7b87..87eb8ab 100644
  		Ref<GDScriptParserRef> ref = parser->get_depended_parser_for(path);
  		if (ref.is_null()) {
  			push_error(vformat(R"(Could not find script for class "%s".)", p_class_name), p_source);
-@@ -4263,6 +4574,7 @@ void GDScriptAnalyzer::reduce_identifier_from_base(GDScriptParser::IdentifierNod
+@@ -4181,6 +4492,7 @@ void GDScriptAnalyzer::reduce_identifier_from_base(GDScriptParser::IdentifierNod
  			resolve_class_member(script_class, name, p_identifier);
  
  			GDScriptParser::ClassNode::Member member = script_class->get_member(name);
@@ -1519,7 +1520,7 @@ index 3bb7b87..87eb8ab 100644
  			switch (member.type) {
  				case GDScriptParser::ClassNode::Member::CONSTANT: {
  					p_identifier->type_constraint = member.get_datatype();
-@@ -4656,7 +4968,7 @@ void GDScriptAnalyzer::reduce_identifier(GDScriptParser::IdentifierNode *p_ident
+@@ -4574,7 +4886,7 @@ void GDScriptAnalyzer::reduce_identifier(GDScriptParser::IdentifierNode *p_ident
  			result.kind = GDScriptParser::DataType::NATIVE;
  			result.builtin_type = Variant::OBJECT;
  			result.native_type = SNAME("Node");
@@ -1528,7 +1529,7 @@ index 3bb7b87..87eb8ab 100644
  				Ref<GDScriptParserRef> single_parser = parser->get_depended_parser_for(autoload.path);
  				if (single_parser.is_valid()) {
  					Error err = single_parser->raise_status(GDScriptParserRef::INHERITANCE_SOLVED);
-@@ -4718,7 +5030,7 @@ void GDScriptAnalyzer::reduce_identifier(GDScriptParser::IdentifierNode *p_ident
+@@ -4636,7 +4948,7 @@ void GDScriptAnalyzer::reduce_identifier(GDScriptParser::IdentifierNode *p_ident
  		return;
  	}
  
@@ -1537,7 +1538,7 @@ index 3bb7b87..87eb8ab 100644
  		p_identifier->is_constant = true;
  		p_identifier->reduced_value = Callable(memnew(GDScriptUtilityCallable(name)));
  		MethodInfo method_info;
-@@ -4822,7 +5134,7 @@ void GDScriptAnalyzer::reduce_preload(GDScriptParser::PreloadNode *p_preload) {
+@@ -4740,7 +5052,7 @@ void GDScriptAnalyzer::reduce_preload(GDScriptParser::PreloadNode *p_preload) {
  			// Must load GDScript separately to permit cyclic references
  			// as ResourceLoader::load() detects and rejects those.
  			const String &res_type = ResourceLoader::get_resource_type(p_preload->resolved_path);
@@ -1546,7 +1547,7 @@ index 3bb7b87..87eb8ab 100644
  				Error err = OK;
  				Ref<GDScript> res = get_depended_shallow_script(p_preload->resolved_path, err);
  				p_preload->resource = res;
-@@ -5998,6 +6310,56 @@ bool GDScriptAnalyzer::get_function_signature(GDScriptParser::Node *p_source, bo
+@@ -5916,6 +6228,56 @@ bool GDScriptAnalyzer::get_function_signature(GDScriptParser::Node *p_source, bo
  		return false;
  	}
  
@@ -1603,7 +1604,7 @@ index 3bb7b87..87eb8ab 100644
  	StringName base_native = p_base_type.native_type;
  	if (base_native != StringName()) {
  		// Empty native class might happen in some Script implementations.
-@@ -6024,6 +6386,7 @@ bool GDScriptAnalyzer::get_function_signature(GDScriptParser::Node *p_source, bo
+@@ -5942,6 +6304,7 @@ bool GDScriptAnalyzer::get_function_signature(GDScriptParser::Node *p_source, bo
  
  	GDScriptParser::ClassNode *base_class = p_base_type.class_type;
  	GDScriptParser::FunctionNode *found_function = nullptr;
@@ -1611,7 +1612,7 @@ index 3bb7b87..87eb8ab 100644
  
  	while (found_function == nullptr && base_class != nullptr) {
  		if (base_class->has_member(function_name)) {
-@@ -6035,12 +6398,85 @@ bool GDScriptAnalyzer::get_function_signature(GDScriptParser::Node *p_source, bo
+@@ -5953,12 +6316,85 @@ bool GDScriptAnalyzer::get_function_signature(GDScriptParser::Node *p_source, bo
  
  			resolve_class_member(base_class, function_name, p_source);
  			found_function = base_class->get_member(function_name).function;
@@ -1697,7 +1698,7 @@ index 3bb7b87..87eb8ab 100644
  	if (found_function != nullptr) {
  		if (found_function->is_abstract) {
  			r_method_flags.set_flag(METHOD_FLAG_VIRTUAL_REQUIRED);
-@@ -6191,6 +6627,10 @@ void GDScriptAnalyzer::is_shadowing(GDScriptParser::IdentifierNode *p_identifier
+@@ -6109,6 +6545,10 @@ void GDScriptAnalyzer::is_shadowing(GDScriptParser::IdentifierNode *p_identifier
  		GDScriptLanguage::get_singleton()->get_public_functions(&gdscript_funcs);
  
  		for (MethodInfo &info : gdscript_funcs) {
@@ -1708,7 +1709,7 @@ index 3bb7b87..87eb8ab 100644
  			if (info.name == name) {
  				parser->push_warning(p_identifier, GDScriptWarning::SHADOWED_GLOBAL_IDENTIFIER, p_context, name, "built-in function");
  				return;
-@@ -6339,6 +6779,13 @@ GDScriptParser::DataType GDScriptAnalyzer::get_operation_type(Variant::Operator
+@@ -6280,6 +6720,13 @@ GDScriptParser::DataType GDScriptAnalyzer::get_operation_type(Variant::Operator
  		return result;
  	}
  
@@ -1723,7 +1724,7 @@ index 3bb7b87..87eb8ab 100644
  	Variant::Type b_type = p_b.builtin_type;
  
 diff --git a/modules/gdscript/gdscript_analyzer.h b/modules/gdscript/gdscript_analyzer.h
-index 7147e09..c13b8b3 100644
+index dbcf5ec..4e10e2f 100644
 --- a/modules/gdscript/gdscript_analyzer.h
 +++ b/modules/gdscript/gdscript_analyzer.h
 @@ -99,6 +99,17 @@ class GDScriptAnalyzer {
@@ -1770,7 +1771,7 @@ index 9d8d650..08f85c2 100644
  	script->set_path_cache(p_path);
  	if (remapped_path.has_extension("gdc")) {
 diff --git a/modules/gdscript/gdscript_compiler.cpp b/modules/gdscript/gdscript_compiler.cpp
-index 4fd867f..027ce96 100644
+index 809391a..34c4461 100644
 --- a/modules/gdscript/gdscript_compiler.cpp
 +++ b/modules/gdscript/gdscript_compiler.cpp
 @@ -29,6 +29,7 @@
@@ -1989,7 +1990,7 @@ index 4fd867f..027ce96 100644
  	} else if (is_implicit_initializer) {
  		p_script->implicit_initializer = gd_function;
  	} else if (is_implicit_ready) {
-@@ -2537,7 +2635,11 @@ GDScriptFunction *GDScriptCompiler::_parse_function(Error &r_error, GDScript *p_
+@@ -2537,14 +2635,18 @@ GDScriptFunction *GDScriptCompiler::_parse_function(Error &r_error, GDScript *p_
  	gd_function->method_info = method_info;
  
  	if (!is_implicit_initializer && !is_implicit_ready && !p_for_lambda) {
@@ -1998,11 +1999,24 @@ index 4fd867f..027ce96 100644
 +			p_script->member_functions[func_name]->overloads.push_back(gd_function);
 +		} else {
 +			p_script->member_functions[func_name] = gd_function;
-+		}
- 	}
  
- 	memdelete(codegen.generator);
-@@ -2589,7 +2691,11 @@ GDScriptFunction *GDScriptCompiler::_make_static_initializer(Error &r_error, GDS
+-		if (!is_static) {
+-			// Cache for fast access.
+-			if (func_name == GDScriptLanguage::get_singleton()->strings._get) {
+-				p_script->_get_function = gd_function;
+-			} else if (func_name == GDScriptLanguage::get_singleton()->strings._set) {
+-				p_script->_set_function = gd_function;
++			if (!is_static) {
++				// Cache for fast access.
++				if (func_name == GDScriptLanguage::get_singleton()->strings._get) {
++					p_script->_get_function = gd_function;
++				} else if (func_name == GDScriptLanguage::get_singleton()->strings._set) {
++					p_script->_set_function = gd_function;
++				}
+ 			}
+ 		}
+ 	}
+@@ -2598,7 +2700,11 @@ GDScriptFunction *GDScriptCompiler::_make_static_initializer(Error &r_error, GDS
  			if (field_type.builtin_type == Variant::ARRAY && field_type.has_container_element_type(0)) {
  				GDScriptCodeGenerator::Address temp = codegen.add_temporary(field_type);
  				codegen.generator->write_construct_typed_array(temp, field_type.get_container_element_type(0), Vector<GDScriptCodeGenerator::Address>());
@@ -2015,7 +2029,7 @@ index 4fd867f..027ce96 100644
  				codegen.generator->pop_temporary();
  			} else if (field_type.builtin_type == Variant::DICTIONARY && field_type.has_container_element_types()) {
  				GDScriptCodeGenerator::Address temp = codegen.add_temporary(field_type);
-@@ -2638,6 +2744,11 @@ GDScriptFunction *GDScriptCompiler::_make_static_initializer(Error &r_error, GDS
+@@ -2647,6 +2753,11 @@ GDScriptFunction *GDScriptCompiler::_make_static_initializer(Error &r_error, GDS
  				codegen.generator->pop_temporary();
  			}
  
@@ -2027,7 +2041,7 @@ index 4fd867f..027ce96 100644
  			codegen.generator->write_set_static_variable(temp, class_addr, p_script->static_variables_indices[field->identifier->name].index);
  			codegen.generator->pop_temporary();
  		}
-@@ -2699,6 +2810,27 @@ Error GDScriptCompiler::_parse_setter_getter(GDScript *p_script, const GDScriptP
+@@ -2708,6 +2819,27 @@ Error GDScriptCompiler::_parse_setter_getter(GDScript *p_script, const GDScriptP
  // initializes method RPC info for its base classes first, then for itself, then for inner classes.
  // WARNING: This function cannot initiate compilation of other classes, or it will result in
  // cyclic dependency issues.
@@ -2055,7 +2069,7 @@ index 4fd867f..027ce96 100644
  Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptParser::ClassNode *p_class, bool p_keep_state) {
  	if (parsed_classes.has(p_script)) {
  		return OK;
-@@ -2764,6 +2896,23 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
+@@ -2775,6 +2907,23 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
  	p_script->tool = parser->is_tool();
  	p_script->_is_abstract = p_class->is_abstract;
  
@@ -2079,7 +2093,7 @@ index 4fd867f..027ce96 100644
  	if (p_script->local_name != StringName()) {
  		if (GDScriptAnalyzer::class_exists(p_script->local_name)) {
  			_set_error(vformat(R"(The class "%s" shadows a native class)", p_script->local_name), p_class);
-@@ -2915,6 +3064,21 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
+@@ -2926,6 +3075,21 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
  					minfo.index = p_script->member_indices.size();
  					p_script->member_indices[name] = minfo;
  					p_script->members.insert(name);
@@ -2101,7 +2115,7 @@ index 4fd867f..027ce96 100644
  				}
  
  #ifdef TOOLS_ENABLED
-@@ -3023,6 +3187,9 @@ Error GDScriptCompiler::_compile_class(GDScript *p_script, const GDScriptParser:
+@@ -3034,6 +3198,9 @@ Error GDScriptCompiler::_compile_class(GDScript *p_script, const GDScriptParser:
  			if (err) {
  				return err;
  			}
@@ -2127,7 +2141,7 @@ index ce832f2..52d2b62 100644
  	void _set_error(const String &p_error, const GDScriptParser::Node *p_node);
  
 diff --git a/modules/gdscript/gdscript_editor.cpp b/modules/gdscript/gdscript_editor.cpp
-index 0fbea53..3911794 100644
+index f395760..c3a9b58 100644
 --- a/modules/gdscript/gdscript_editor.cpp
 +++ b/modules/gdscript/gdscript_editor.cpp
 @@ -29,6 +29,7 @@
@@ -2138,7 +2152,7 @@ index 0fbea53..3911794 100644
  #include "gdscript_analyzer.h"
  #include "gdscript_linter.h"
  #include "gdscript_parser.h"
-@@ -1276,7 +1277,7 @@ static void _list_available_types(bool p_inherit_only, GDScriptParser::Completio
+@@ -1355,7 +1356,7 @@ static void _list_available_types(bool p_inherit_only, GDScriptParser::Completio
  	// Autoload singletons
  	for (const KeyValue<StringName, ProjectSettings::AutoloadInfo> &E : ProjectSettings::get_singleton()->get_autoload_list()) {
  		const ProjectSettings::AutoloadInfo &info = E.value;
@@ -2147,7 +2161,7 @@ index 0fbea53..3911794 100644
  			continue;
  		}
  		EditorLanguage::CompletionOption option(info.name, EditorLanguage::CompletionKind::CLASS, EditorLanguage::CompletionLocation::OTHER_USER_CODE);
-@@ -1847,7 +1848,7 @@ static GDScriptCompletionIdentifier _type_from_variant(const Variant &p_value, G
+@@ -1926,7 +1927,7 @@ static GDScriptCompletionIdentifier _type_from_variant(const Variant &p_value, G
  			ci.type.native_type = scr->get_instance_base_type();
  			ci.type.kind = GDScriptParser::DataType::SCRIPT;
  
@@ -2156,7 +2170,7 @@ index 0fbea53..3911794 100644
  				Ref<GDScriptParserRef> parser = p_context.parser->get_depended_parser_for(scr->get_path());
  				if (parser.is_valid() && parser->raise_status(GDScriptParserRef::INTERFACE_SOLVED) == OK) {
  					ci.type.type_source = GDScriptParser::DataType::ANNOTATED_EXPLICIT;
-@@ -2653,7 +2654,7 @@ static bool _guess_identifier_type(GDScriptParser::CompletionContext &p_context,
+@@ -2745,7 +2746,7 @@ static bool _guess_identifier_type(GDScriptParser::CompletionContext &p_context,
  	// Check global scripts.
  	if (ScriptServer::is_global_class(p_identifier->name)) {
  		String script = ScriptServer::get_global_class_path(p_identifier->name);
@@ -2165,7 +2179,7 @@ index 0fbea53..3911794 100644
  			Ref<GDScriptParserRef> parser = p_context.parser->get_depended_parser_for(script);
  			if (parser.is_valid() && parser->raise_status(GDScriptParserRef::INTERFACE_SOLVED) == OK) {
  				r_type.type.type_source = GDScriptParser::DataType::ANNOTATED_EXPLICIT;
-@@ -4564,7 +4565,7 @@ static Error _lookup_symbol_from_base(const GDScriptParser::DataType &p_base, co
+@@ -4656,7 +4657,7 @@ static Error _lookup_symbol_from_base(const GDScriptParser::DataType &p_base, co
  					const ProjectSettings::AutoloadInfo &autoload = ProjectSettings::get_singleton()->get_autoload(p_symbol);
  					if (autoload.is_singleton) {
  						String scr_path = autoload.path;
@@ -2175,10 +2189,10 @@ index 0fbea53..3911794 100644
  							scr_path = scr_path.get_basename() + ".gd";
  						}
 diff --git a/modules/gdscript/gdscript_function.cpp b/modules/gdscript/gdscript_function.cpp
-index d3d4875..68815e0 100644
+index e0754df..32ad072 100644
 --- a/modules/gdscript/gdscript_function.cpp
 +++ b/modules/gdscript/gdscript_function.cpp
-@@ -213,8 +213,64 @@ GDScriptFunction::GDScriptFunction() {
+@@ -227,8 +227,64 @@ GDScriptFunction::GDScriptFunction() {
  #endif
  }
  
@@ -2245,7 +2259,7 @@ index d3d4875..68815e0 100644
  	for (int i = 0; i < lambdas.size(); i++) {
  		memdelete(lambdas[i]);
 diff --git a/modules/gdscript/gdscript_function.h b/modules/gdscript/gdscript_function.h
-index 4864112..c6c59c1 100644
+index cca2ddb..5ff21c9 100644
 --- a/modules/gdscript/gdscript_function.h
 +++ b/modules/gdscript/gdscript_function.h
 @@ -30,6 +30,8 @@
@@ -2265,7 +2279,7 @@ index 4864112..c6c59c1 100644
  	StringName native_type;
  	Script *script_type = nullptr;
  	Ref<Script> script_type_ref;
-@@ -139,6 +142,7 @@ public:
+@@ -141,6 +144,7 @@ public:
  		script_type = p_other.script_type;
  		script_type_ref = p_other.script_type_ref;
  		container_element_types = p_other.container_element_types;
@@ -2273,7 +2287,7 @@ index 4864112..c6c59c1 100644
  	}
  
  	GDScriptDataType(const GDScriptDataType &p_other) {
-@@ -481,6 +485,12 @@ public:
+@@ -486,6 +490,12 @@ public:
  	_FORCE_INLINE_ GDScript *get_script() const { return _script; }
  	_FORCE_INLINE_ bool is_static() const { return _static; }
  	_FORCE_INLINE_ bool is_vararg() const { return _vararg_index >= 0; }
@@ -2369,7 +2383,7 @@ index 0000000..40d7ed6
 +
 +} // namespace GDScriptOperators
 diff --git a/modules/gdscript/gdscript_parser.cpp b/modules/gdscript/gdscript_parser.cpp
-index fab86a2..eebe42f 100644
+index 5f98ec2..2fdf3cb 100644
 --- a/modules/gdscript/gdscript_parser.cpp
 +++ b/modules/gdscript/gdscript_parser.cpp
 @@ -29,6 +29,7 @@
@@ -2606,7 +2620,7 @@ index fab86a2..eebe42f 100644
  		if (annotation->name == "@deprecated") {
  			push_error(R"("@deprecated" annotation does not exist. Use "## @deprecated: Reason here." instead.)");
  		} else if (annotation->name == "@experimental") {
-@@ -4501,6 +4618,43 @@ bool GDScriptParser::static_unload_annotation(AnnotationNode *p_annotation, Node
+@@ -4518,6 +4635,43 @@ bool GDScriptParser::static_unload_annotation(AnnotationNode *p_annotation, Node
  	return true;
  }
  
@@ -2650,7 +2664,7 @@ index fab86a2..eebe42f 100644
  bool GDScriptParser::abstract_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class) {
  	// NOTE: Use `p_target`, **not** `p_class`, because when `p_target` is a class then `p_class` refers to the outer class.
  	if (p_target->type == Node::CLASS) {
-@@ -4812,6 +4966,15 @@ bool GDScriptParser::_export_annotations(AnnotationNode *p_annotation, Node *p_t
+@@ -4829,6 +4983,15 @@ bool GDScriptParser::_export_annotations(AnnotationNode *p_annotation, Node *p_t
  				variable->export_info.type = export_type.builtin_type;
  				variable->export_info.hint = PROPERTY_HINT_NONE;
  				variable->export_info.hint_string = String();
@@ -2666,7 +2680,7 @@ index fab86a2..eebe42f 100644
  				break;
  			case GDScriptParser::DataType::NATIVE:
  			case GDScriptParser::DataType::SCRIPT:
-@@ -5359,6 +5522,9 @@ String GDScriptParser::DataType::to_string() const {
+@@ -5376,6 +5539,9 @@ String GDScriptParser::DataType::to_string() const {
  			if (builtin_type == Variant::DICTIONARY && has_container_element_types()) {
  				return vformat("Dictionary[%s, %s]", get_container_element_type_or_variant(0).to_string(), get_container_element_type_or_variant(1).to_string());
  			}
@@ -2677,7 +2691,7 @@ index fab86a2..eebe42f 100644
  		case NATIVE:
  			if (is_meta_type) {
 diff --git a/modules/gdscript/gdscript_parser.h b/modules/gdscript/gdscript_parser.h
-index a30902f..8ef85e7 100644
+index 965b81d..b8cec90 100644
 --- a/modules/gdscript/gdscript_parser.h
 +++ b/modules/gdscript/gdscript_parser.h
 @@ -31,6 +31,7 @@
@@ -2696,17 +2710,19 @@ index a30902f..8ef85e7 100644
  		StringName native_type;
  		StringName enum_type; // Enum name or the value name in an enum.
  		Ref<Script> script_type;
-@@ -205,6 +207,9 @@ public:
+@@ -203,6 +205,11 @@ public:
  
- 		bool can_reference(const DataType &p_other) const;
+ 		GDScriptParser::DataType get_typed_container_type() const;
  
++		bool can_reference(const DataType &p_other) const;
++
 +		// ParadoxWare: an instance of a struct or union, which is stored by value.
 +		bool is_value_struct() const;
 +
  		bool operator==(const DataType &p_other) const {
  			if (type_source == UNDETECTED || p_other.type_source == UNDETECTED) {
  				return true; // Can be considered equal for parsing purposes.
-@@ -250,6 +255,7 @@ public:
+@@ -248,6 +255,7 @@ public:
  			is_meta_type = p_other.is_meta_type;
  			is_pseudo_type = p_other.is_pseudo_type;
  			is_coroutine = p_other.is_coroutine;
@@ -2714,7 +2730,7 @@ index a30902f..8ef85e7 100644
  			builtin_type = p_other.builtin_type;
  			native_type = p_other.native_type;
  			enum_type = p_other.enum_type;
-@@ -359,6 +365,13 @@ public:
+@@ -357,6 +365,13 @@ public:
  		int end_column = -1;
  		Node *next = nullptr;
  		List<AnnotationNode *> annotations;
@@ -2728,7 +2744,7 @@ index a30902f..8ef85e7 100644
  
  		virtual bool is_expression() const { return false; }
  
-@@ -520,6 +533,7 @@ public:
+@@ -518,6 +533,7 @@ public:
  		StringName function_name;
  		bool is_super = false;
  		bool is_static = false;
@@ -2736,7 +2752,7 @@ index a30902f..8ef85e7 100644
  
  		CallNode() {
  			type = CALL;
-@@ -802,6 +816,11 @@ public:
+@@ -800,6 +816,11 @@ public:
  		Member get_member(const StringName &p_name) const {
  			return members[members_indices[p_name]];
  		}
@@ -2748,7 +2764,7 @@ index a30902f..8ef85e7 100644
  		bool has_member(const StringName &p_name) const {
  			return members_indices.has(p_name);
  		}
-@@ -824,6 +843,18 @@ public:
+@@ -822,6 +843,18 @@ public:
  			members.push_back(Member(p_annotation_node));
  		}
  
@@ -2767,7 +2783,7 @@ index a30902f..8ef85e7 100644
  		ClassNode() {
  			type = CLASS;
  		}
-@@ -904,6 +935,10 @@ public:
+@@ -902,6 +935,10 @@ public:
  		bool resolved_signature = false;
  		bool resolved_body = false;
  
@@ -2778,7 +2794,7 @@ index a30902f..8ef85e7 100644
  		_FORCE_INLINE_ bool is_vararg() const { return rest_parameter != nullptr; }
  
  		FunctionNode() {
-@@ -1459,7 +1494,8 @@ private:
+@@ -1459,7 +1496,8 @@ private:
  			FUNCTION = 1 << 5,
  			STATEMENT = 1 << 6,
  			STANDALONE = 1 << 7,
@@ -2788,7 +2804,7 @@ index a30902f..8ef85e7 100644
  		};
  		uint32_t target_kind = 0; // Flags.
  		AnnotationAction apply = nullptr;
-@@ -1594,6 +1630,8 @@ private:
+@@ -1594,6 +1632,8 @@ private:
  
  	// Main blocks.
  	void parse_program();
@@ -2797,7 +2813,7 @@ index a30902f..8ef85e7 100644
  	ClassNode *parse_class(bool p_is_static);
  	void parse_class_name();
  	void parse_extends();
-@@ -1614,6 +1652,9 @@ private:
+@@ -1614,6 +1654,9 @@ private:
  	bool tool_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
  	bool icon_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
  	bool static_unload_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
@@ -2807,7 +2823,7 @@ index a30902f..8ef85e7 100644
  	bool abstract_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
  	bool onready_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
  	template <PropertyHint t_hint, Variant::Type t_type>
-@@ -1685,6 +1726,8 @@ private:
+@@ -1685,6 +1728,8 @@ private:
  #endif // TOOLS_ENABLED
  
  public:
@@ -3077,10 +3093,10 @@ index 3de2a4c..1b72830 100644
  #endif // DISABLE_DEPRECATED
  	REGISTER_FUNC( _char,          true,  RET(STRING),        ARGS( ARG("code", INT)                ), false, varray(     ));
 diff --git a/modules/gdscript/gdscript_vm.cpp b/modules/gdscript/gdscript_vm.cpp
-index d765ef5..e588d5c 100644
+index 17d8b8c..177e9ae 100644
 --- a/modules/gdscript/gdscript_vm.cpp
 +++ b/modules/gdscript/gdscript_vm.cpp
-@@ -732,6 +732,23 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -724,6 +724,23 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  				GET_VARIANT_PTR(a, 0);
  				GET_VARIANT_PTR(b, 1);
  				GET_VARIANT_PTR(dst, 2);
@@ -3104,7 +3120,7 @@ index d765ef5..e588d5c 100644
  				// Compute signatures (types of operands) so it can be optimized when matching.
  				uint32_t op_signature = _code_ptr[ip + 5];
  				uint32_t actual_signature = (a->get_type() << 8) | (b->get_type());
-@@ -2512,19 +2529,15 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
+@@ -2479,19 +2496,15 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
  
  				const GDScript *gds = _script;
  
@@ -3137,7 +3153,7 @@ index 0000000..da82203
 @@ -0,0 +1 @@
 +<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#e0e0e0" d="m7 1-.564 2.258a4.91 4.91 0 0 0-.69.28L3.758 2.343 2.344 3.758l1.195 1.994-.285.685L1 7v2h5.27a2 2 0 1 1 3.46 0H15V7l-2.258-.565a5.007 5.007 0 0 0-.28-.687l1.194-1.99-1.414-1.414-1.994 1.195a4.998 4.998 0 0 0-.686-.285L9 1z"/><path fill="#5fb2ff" d="M3 10h2v2h2v2H5v2H3v-2H1v-2h2zm8 0h2v2h2v2h-2v2h-2v-2H9v-2h2z"/></svg>
 diff --git a/modules/gdscript/language_server/gdscript_language_protocol.cpp b/modules/gdscript/language_server/gdscript_language_protocol.cpp
-index 4d906bd..3ec6501 100644
+index a90944d..53e4346 100644
 --- a/modules/gdscript/language_server/gdscript_language_protocol.cpp
 +++ b/modules/gdscript/language_server/gdscript_language_protocol.cpp
 @@ -29,6 +29,7 @@
@@ -3148,7 +3164,7 @@ index 4d906bd..3ec6501 100644
  
  #include "godot_lsp.h"
  
-@@ -390,7 +391,7 @@ ExtendGDScriptParser *GDScriptLanguageProtocol::LSPeer::parse_script(const Strin
+@@ -390,7 +391,7 @@ LSPParseResult *GDScriptLanguageProtocol::LSPeer::parse_script(const String &p_p
  	String content;
  	const LSP::TextDocumentItem *document = managed_files.getptr(p_path);
  	if (document == nullptr) {
@@ -3158,7 +3174,7 @@ index 4d906bd..3ec6501 100644
  		}
  		Error err;
 diff --git a/modules/gdscript/language_server/gdscript_workspace.cpp b/modules/gdscript/language_server/gdscript_workspace.cpp
-index c9900c2..f57b050 100644
+index e6a937c..1023865 100644
 --- a/modules/gdscript/language_server/gdscript_workspace.cpp
 +++ b/modules/gdscript/language_server/gdscript_workspace.cpp
 @@ -29,6 +29,7 @@
@@ -3179,7 +3195,7 @@ index c9900c2..f57b050 100644
  			r_files.push_back(script_file);
  		}
 diff --git a/modules/gdscript/register_types.cpp b/modules/gdscript/register_types.cpp
-index d1ed8f9..89fda66 100644
+index 69247f7..487153b 100644
 --- a/modules/gdscript/register_types.cpp
 +++ b/modules/gdscript/register_types.cpp
 @@ -138,6 +138,7 @@ static void _editor_init() {
@@ -3191,10 +3207,10 @@ index d1ed8f9..89fda66 100644
  
  		script_language_gd = memnew(GDScriptLanguage);
 diff --git a/modules/visual_shader/editor/visual_shader_editor_plugin.cpp b/modules/visual_shader/editor/visual_shader_editor_plugin.cpp
-index 90b0f07..96e906b 100644
+index a797f24..4bf7a28 100644
 --- a/modules/visual_shader/editor/visual_shader_editor_plugin.cpp
 +++ b/modules/visual_shader/editor/visual_shader_editor_plugin.cpp
-@@ -7562,7 +7562,7 @@ void VisualShaderEditor::drop_data_fw(const Point2 &p_point, const Variant &p_da
+@@ -7594,7 +7594,7 @@ void VisualShaderEditor::drop_data_fw(const Point2 &p_point, const Variant &p_da
  				PackedStringArray arr = d["files"];
  				for (int i = 0; i < arr.size(); i++) {
  					String type = ResourceLoader::get_resource_type(arr[i]);

@@ -113,4 +113,10 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag
+        run: |
+          # A -dev tag is a developer release: marked as such, never "latest".
+          case "$GITHUB_REF_NAME" in
+            *-dev*) set -- --prerelease --latest=false --notes 'Unstable developer build, not a snapshot: a preview of the newest things being added. It is tested before release, but expect rough edges: back up your project first, and use the latest normal release for everyday work.' ;;
+            *) set -- ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag "$@"

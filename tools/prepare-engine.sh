@@ -1,10 +1,20 @@
 #!/bin/sh
-# Fetches Godot 4.8 into engine/ and applies our changes to its own source.
+# Fetches Godot 4.9-dev into engine/ and applies our changes to its own source.
 # build.sh and the export templates both start here.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-[ -d "$root/engine" ] || git clone --depth 1 --branch 4.8-stable https://github.com/godotengine/godot.git "$root/engine"
+# Upstream has no 4.9 tag yet, so the commit our patches fit is pinned here.
+pinned=b729a56c899680fdc5093270d727c5c8f31479a9
+if [ ! -d "$root/engine" ]; then
+	git init -q "$root/engine"
+	git -C "$root/engine" fetch --depth 1 https://github.com/godotengine/godot.git "$pinned"
+	git -C "$root/engine" checkout -q FETCH_HEAD
+fi
 cd "$root/engine"
+if [ "$(git -c safe.directory="$root/engine" rev-parse HEAD)" != "$pinned" ]; then
+	echo "engine/ is not at Godot $pinned. Move it out of the way and run this again." >&2
+	exit 1
+fi
 # Our own splash screen, shown by the editor and by games without one.
 cp "$root/branding/splash.png" main/splash.png
 # SCons can miss that this is out of date after a build of another target was

@@ -1,8 +1,8 @@
 diff --git a/editor/inspector/editor_resource_picker.cpp b/editor/inspector/editor_resource_picker.cpp
-index 5e04428..930ac59 100644
+index 1dadef9..dfe5d8c 100644
 --- a/editor/inspector/editor_resource_picker.cpp
 +++ b/editor/inspector/editor_resource_picker.cpp
-@@ -604,6 +604,21 @@ void EditorResourcePicker::_edit_menu_cbk(int p_which) {
+@@ -625,6 +625,21 @@ void EditorResourcePicker::_edit_menu_cbk(int p_which) {
  				break;
  			}
  
@@ -24,7 +24,7 @@ index 5e04428..930ac59 100644
  			if (p_which >= CONVERT_BASE_ID) {
  				int to_type = p_which - CONVERT_BASE_ID;
  				Vector<Ref<EditorResourceConversionPlugin>> conversions = EditorNode::get_singleton()->find_resource_conversion_plugin_for_resource(edited_resource);
-@@ -652,6 +667,10 @@ void EditorResourcePicker::_edit_menu_cbk(int p_which) {
+@@ -673,6 +688,10 @@ void EditorResourcePicker::_edit_menu_cbk(int p_which) {
  	}
  }
  
@@ -35,7 +35,7 @@ index 5e04428..930ac59 100644
  void EditorResourcePicker::set_create_options(Object *p_menu_node) {
  	_ensure_resource_menu();
  	// If a subclass implements this method, use it to replace all create items.
-@@ -700,6 +719,13 @@ void EditorResourcePicker::set_create_options(Object *p_menu_node) {
+@@ -721,6 +740,13 @@ void EditorResourcePicker::set_create_options(Object *p_menu_node) {
  			idx++;
  		}
  
@@ -50,7 +50,7 @@ index 5e04428..930ac59 100644
  			edit_menu->add_separator();
  		}
 diff --git a/editor/inspector/editor_resource_picker.h b/editor/inspector/editor_resource_picker.h
-index 290fb7e..56287fd 100644
+index de68fdc..66ccc01 100644
 --- a/editor/inspector/editor_resource_picker.h
 +++ b/editor/inspector/editor_resource_picker.h
 @@ -82,9 +82,19 @@ class EditorResourcePicker : public HBoxContainer {

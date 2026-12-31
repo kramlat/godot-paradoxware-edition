@@ -1,5 +1,5 @@
 diff --git a/editor/animation/animation_track_editor.cpp b/editor/animation/animation_track_editor.cpp
-index f5b1b79..03c952c 100644
+index f7a3fac..6f2b019 100644
 --- a/editor/animation/animation_track_editor.cpp
 +++ b/editor/animation/animation_track_editor.cpp
 @@ -48,6 +48,7 @@
@@ -10,7 +10,7 @@ index f5b1b79..03c952c 100644
  #include "editor/script/script_editor_plugin.h"
  #include "editor/settings/editor_settings.h"
  #include "editor/themes/editor_scale.h"
-@@ -3144,6 +3145,12 @@ void AnimationTrackEdit::gui_input(const Ref<InputEvent> &p_event) {
+@@ -3208,6 +3209,12 @@ void AnimationTrackEdit::gui_input(const Ref<InputEvent> &p_event) {
  				if (n) {
  					editor_selection->add_node(n);
  				}
@@ -23,7 +23,7 @@ index f5b1b79..03c952c 100644
  			}
  
  			// Don't overlap track keys if they start at 0.
-@@ -6199,6 +6206,7 @@ void AnimationTrackEditor::_key_selected(int p_key, bool p_single, int p_track)
+@@ -6263,6 +6270,7 @@ void AnimationTrackEditor::_key_selected(int p_key, bool p_single, int p_track)
  	KeyInfo ki;
  	ki.pos = animation->track_get_key_time(p_track, p_key);
  	selection[sk] = ki;
@@ -31,7 +31,7 @@ index f5b1b79..03c952c 100644
  
  	_redraw_tracks();
  	_update_key_edit();
-@@ -6285,10 +6293,15 @@ void AnimationTrackEditor::_update_key_edit_callback() {
+@@ -6349,10 +6357,15 @@ void AnimationTrackEditor::_update_key_edit_callback() {
  	}
  	update_key_edit_pending = false;
  
@@ -47,7 +47,7 @@ index f5b1b79..03c952c 100644
  
  	if (selection.size() == 1) {
  		key_edit = memnew(AnimationTrackKeyEdit);
-@@ -6304,6 +6317,22 @@ void AnimationTrackEditor::_update_key_edit_callback() {
+@@ -6368,6 +6381,22 @@ void AnimationTrackEditor::_update_key_edit_callback() {
  			return; // Probably in the process of rearranging the keys.
  		}
  		float ofs = animation->track_get_key_time(key_edit->track, key_id);
@@ -71,10 +71,10 @@ index f5b1b79..03c952c 100644
  		key_edit->root_path = root;
  
 diff --git a/editor/animation/animation_track_editor.h b/editor/animation/animation_track_editor.h
-index f600be5..c86b0b5 100644
+index 390c0cb..f5b4588 100644
 --- a/editor/animation/animation_track_editor.h
 +++ b/editor/animation/animation_track_editor.h
-@@ -780,6 +780,10 @@ class AnimationTrackEditor : public VBoxContainer {
+@@ -785,6 +785,10 @@ class AnimationTrackEditor : public VBoxContainer {
  	AnimationTrackKeyEdit *key_edit = nullptr;
  	AnimationMultiTrackKeyEdit *multi_key_edit = nullptr;
  	bool update_key_edit_pending = false;
