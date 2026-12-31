@@ -2,9 +2,13 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/io/xml_parser.h"
 #include "modules/zip/zip_packer.h"
 #include "modules/zip/zip_reader.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/portable_compressed_texture.h"
 
 static const int MAX_UNDO_STEPS = 100;
 static const int MAX_SIDE = 16384;
@@ -92,10 +96,27 @@ void PaintDocument::_reset_history() {
 	state_snapshot = State();
 	serial = 0;
 	saved_serial = 0;
+	drops_compression = false;
+}
+
+void PaintDocument::adopt(const Ref<Image> &p_image, const String &p_name) {
+	_reset_history();
+	resource_class = String();
+	size = p_image->get_size();
+	layers.clear();
+	PaintLayer layer;
+	layer.name = p_name;
+	layer.image = copy_of(p_image);
+	layer.image->clear_mipmaps();
+	layer.image->convert(Image::FORMAT_RGBA8);
+	layers.push_back(layer);
+	active = 0;
+	saved_serial = UINT64_MAX;
 }
 
 void PaintDocument::create(const Size2i &p_size, const Color &p_fill) {
 	_reset_history();
+	resource_class = String();
 	size = p_size;
 	layers.clear();
 	PaintLayer layer;
@@ -119,7 +140,145 @@ String PaintDocument::unused_layer_name(const String &p_base) const {
 	}
 }
 
+// ---- artwork resources ----
+
+static bool _is_high_range(Image::Format p_format) {
+	if (Image::is_format_compressed(p_format)) {
+		return p_format == Image::FORMAT_BPTC_RGBF || p_format == Image::FORMAT_BPTC_RGBFU || p_format == Image::FORMAT_ASTC_4x4_HDR || p_format == Image::FORMAT_ASTC_8x8_HDR || p_format == Image::FORMAT_ASTC_6x6_HDR;
+	}
+	return p_format > Image::FORMAT_RGB565;
+}
+
+// The picture as the resource stores it, or null for any other resource.
+static Ref<Image> _stored_image(const Ref<Resource> &p_resource) {
+	const Ref<Image> image = p_resource;
+	if (image.is_valid()) {
+		return image;
+	}
+	const Ref<ImageTexture> texture = p_resource;
+	if (texture.is_valid()) {
+		return texture->get_image();
+	}
+	const Ref<PortableCompressedTexture2D> portable = p_resource;
+	if (portable.is_valid()) {
+		return portable->get_image();
+	}
+	return Ref<Image>();
+}
+
+// p_flat in the format of p_like if nothing is lost that way, else in RGBA8.
+static Ref<Image> _in_format(const Ref<Image> &p_flat, const Ref<Image> &p_like) {
+	Ref<Image> image = PaintDocument::copy_of(p_flat);
+	if (p_like.is_null() || p_like->is_empty()) {
+		return image;
+	}
+	if (!p_like->is_compressed() && p_like->get_format() != Image::FORMAT_RGBA8) {
+		Ref<Image> narrow = PaintDocument::copy_of(image);
+		narrow->convert(p_like->get_format());
+		Ref<Image> back = PaintDocument::copy_of(narrow);
+		back->convert(Image::FORMAT_RGBA8);
+		if (back->get_data() == image->get_data()) {
+			image = narrow;
+		}
+	}
+	if (p_like->has_mipmaps()) {
+		image->generate_mipmaps();
+	}
+	return image;
+}
+
+Ref<Image> PaintDocument::artwork_image(const Ref<Resource> &p_resource) {
+	const Ref<Image> stored = _stored_image(p_resource);
+	if (stored.is_null() || stored->is_empty() || _is_high_range(stored->get_format()) || stored->get_width() > MAX_SIDE || stored->get_height() > MAX_SIDE) {
+		return Ref<Image>();
+	}
+	Ref<Image> image = copy_of(stored);
+	image->clear_mipmaps();
+	if (image->is_compressed() && image->decompress() != OK) {
+		return Ref<Image>();
+	}
+	image->convert(Image::FORMAT_RGBA8);
+	return image;
+}
+
+Error PaintDocument::_load_resource(const String &p_path) {
+	const Ref<Resource> resource = ResourceLoader::load(p_path);
+	const Ref<Image> image = artwork_image(resource);
+	if (image.is_null()) {
+		return ERR_FILE_UNRECOGNIZED;
+	}
+
+	// The editor rewrites resources on its own, so file times say nothing here:
+	// the saved layers are used if they still add up to the picture.
+	bool layered = false;
+	const String sidecar = layers_path(p_path);
+	if (FileAccess::exists(sidecar)) {
+		PaintDocument kept;
+		layered = kept._load_openraster(sidecar) == OK && kept.size == image->get_size() && kept.flatten()->get_data() == image->get_data() && _load_openraster(sidecar) == OK;
+	}
+	if (!layered) {
+		adopt(image, p_path.get_file().get_basename());
+		saved_serial = 0;
+	}
+
+	resource_class = resource->get_class();
+	const Ref<Image> stored = _stored_image(resource);
+	drops_compression = stored->is_compressed() && resource_class != "PortableCompressedTexture2D";
+	return OK;
+}
+
+Error PaintDocument::_save_resource(const String &p_path) {
+	const bool exists = FileAccess::exists(p_path);
+	Ref<Resource> resource;
+	if (exists) {
+		resource = ResourceLoader::load(p_path);
+		// Never write a picture over a material, a scene or anything else.
+		if (resource.is_null() || !is_artwork_class(resource->get_class())) {
+			return ERR_ALREADY_EXISTS;
+		}
+	}
+
+	const String type = exists ? resource->get_class() : (resource_class.is_empty() ? String("ImageTexture") : resource_class);
+	const Ref<Image> image = _in_format(flatten(), exists ? _stored_image(resource) : Ref<Image>());
+
+	if (type == "Image") {
+		if (!exists) {
+			resource = image;
+		} else {
+			Ref<Image>(resource)->copy_internals_from(image);
+		}
+	} else if (type == "PortableCompressedTexture2D") {
+		Ref<PortableCompressedTexture2D> portable = resource;
+		PortableCompressedTexture2D::CompressionMode mode = PortableCompressedTexture2D::COMPRESSION_MODE_LOSSLESS;
+		if (portable.is_valid()) {
+			mode = portable->get_compression_mode();
+		} else {
+			portable.instantiate();
+			resource = portable;
+		}
+		portable->create_from_image(image, mode);
+		portable->emit_changed();
+	} else {
+		Ref<ImageTexture> texture = resource;
+		if (texture.is_null()) {
+			texture.instantiate();
+			resource = texture;
+		}
+		texture->set_image(image);
+	}
+
+	const Error err = ResourceSaver::save(resource, p_path);
+	if (err == OK) {
+		resource_class = type;
+		drops_compression = false;
+	}
+	return err;
+}
+
 Error PaintDocument::load(const String &p_path) {
+	if (is_resource_path(p_path)) {
+		return _load_resource(p_path);
+	}
 	if (keeps_layers(p_path)) {
 		return _load_openraster(p_path);
 	}
@@ -136,6 +295,7 @@ Error PaintDocument::load(const String &p_path) {
 		return ERR_FILE_CORRUPT;
 	}
 	_reset_history();
+	resource_class = String();
 	size = image->get_size();
 	layers.clear();
 	PaintLayer layer;
@@ -152,13 +312,17 @@ Error PaintDocument::save(const String &p_path) {
 	if (extension == "ora") {
 		err = _save_openraster(p_path);
 	} else {
-		const Ref<Image> flat = flatten();
-		if (extension == "png") {
-			err = flat->save_png(p_path);
-		} else if (extension == "jpg" || extension == "jpeg") {
-			err = flat->save_jpg(p_path, 0.92);
-		} else if (extension == "webp") {
-			err = flat->save_webp(p_path);
+		if (is_resource_path(p_path)) {
+			err = _save_resource(p_path);
+		} else {
+			const Ref<Image> flat = flatten();
+			if (extension == "png") {
+				err = flat->save_png(p_path);
+			} else if (extension == "jpg" || extension == "jpeg") {
+				err = flat->save_jpg(p_path, 0.92);
+			} else if (extension == "webp") {
+				err = flat->save_webp(p_path);
+			}
 		}
 		// The flat file cannot hold the layers, so they go beside it. It is
 		// written second, so that it is not older than the picture.

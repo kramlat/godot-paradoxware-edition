@@ -2,6 +2,7 @@
 
 #include "core/input/input.h"
 #include "core/input/input_event.h"
+#include "core/io/resource_loader.h"
 #include "core/os/keyboard.h"
 #include "editor/themes/editor_scale.h"
 
@@ -777,7 +778,7 @@ bool PaintCanvas::can_drop_data(const Point2 &p_point, const Variant &p_data) co
 		return false;
 	}
 	const String extension = files[0].get_extension().to_lower();
-	return extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "bmp" || extension == "tga" || extension == "svg" || extension == "ora";
+	return extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "bmp" || extension == "tga" || extension == "svg" || extension == "ora" || (PaintDocument::is_resource_path(files[0]) && PaintDocument::is_artwork_class(ResourceLoader::get_resource_type(files[0])));
 }
 
 void PaintCanvas::drop_data(const Point2 &p_point, const Variant &p_data) {

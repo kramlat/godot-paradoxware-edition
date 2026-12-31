@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/io/image.h"
+#include "core/io/resource.h"
 #include "core/math/rect2i.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/vector.h"
@@ -60,6 +61,11 @@ class PaintDocument {
 	void _push(const Step &p_step);
 	void _reset_history();
 
+	// The class of the resource last opened, so that "Save As" makes another one.
+	String resource_class;
+
+	Error _load_resource(const String &p_path);
+	Error _save_resource(const String &p_path);
 	Error _load_openraster(const String &p_path);
 	Error _save_openraster(const String &p_path) const;
 
@@ -72,11 +78,22 @@ public:
 	static Ref<Image> copy_of(const Ref<Image> &p_image);
 	static Ref<Image> read_image(const String &p_path);
 	static bool keeps_layers(const String &p_path) { return p_path.has_extension("ora"); }
-	// Where the layers of a PNG, JPG or WebP are kept.
-	static String layers_path(const String &p_path) { return p_path.get_basename() + ".ora"; }
+	// .res and .tres files that hold pixels are edited in place.
+	static bool is_resource_path(const String &p_path) { return p_path.has_extension("res") || p_path.has_extension("tres"); }
+	static bool is_artwork_class(const String &p_class) { return p_class == "Image" || p_class == "ImageTexture" || p_class == "PortableCompressedTexture2D"; }
+	// The picture inside an artwork resource as RGBA8, or null if there is none
+	// that eight bits a channel can hold.
+	static Ref<Image> artwork_image(const Ref<Resource> &p_resource);
+	// Where the layers of a flat picture are kept. A resource keeps its whole
+	// name, so that art.tres and art.png do not share a file.
+	static String layers_path(const String &p_path) { return (is_resource_path(p_path) ? p_path : p_path.get_basename()) + ".ora"; }
+	// Set on loading a GPU-compressed resource that saving cannot compress again.
+	bool drops_compression = false;
 
 	void create(const Size2i &p_size, const Color &p_fill);
 	Error load(const String &p_path);
+	// Takes a picture that has no file yet, which counts as not saved.
+	void adopt(const Ref<Image> &p_image, const String &p_name);
 	Error save(const String &p_path);
 
 	Rect2i bounds() const { return Rect2i(Point2i(), size); }

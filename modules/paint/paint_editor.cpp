@@ -1,11 +1,17 @@
 #include "paint_editor.h"
 
+#include "vector_editor.h"
+
 #include "core/input/input.h"
 #include "core/object/callable_mp.h"
+#include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "editor/docks/editor_dock_manager.h"
+#include "editor/docks/inspector_dock.h"
+#include "editor/editor_node.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
+#include "editor/inspector/editor_inspector.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
@@ -30,6 +36,7 @@ enum PaintMenu {
 	MENU_SAVE,
 	MENU_SAVE_AS,
 	MENU_REVERT,
+	MENU_NEW_VECTOR,
 
 	MENU_UNDO,
 	MENU_REDO,
@@ -261,6 +268,7 @@ PaintEditor::PaintEditor() {
 
 	PopupMenu *menu = _add_menu(bar, "File")->get_popup();
 	menu->add_item("New...", MENU_NEW);
+	menu->add_item("New Vector Picture...", MENU_NEW_VECTOR);
 	menu->add_item("Open...", MENU_OPEN);
 	menu->add_item("Save", MENU_SAVE);
 	menu->add_item("Save As...", MENU_SAVE_AS);
@@ -934,7 +942,10 @@ void PaintEditor::_command(int p_command) {
 void PaintEditor::_menu(int p_id) {
 	switch (p_id) {
 		case MENU_NEW:
-			_ask_discard(callable_mp(this, &PaintEditor::_show_new_dialog));
+			new_picture();
+			break;
+		case MENU_NEW_VECTOR:
+			new_vector.call();
 			break;
 		case MENU_OPEN:
 			_ask_discard(callable_mp(this, &PaintEditor::_show_file_dialog).bind(false));
@@ -1071,9 +1082,11 @@ void PaintEditor::_show_file_dialog(bool p_save) {
 		file_dialog->add_filter("*.ora", "OpenRaster, keeps layers");
 		file_dialog->add_filter("*.jpg, *.jpeg", "JPEG");
 		file_dialog->add_filter("*.webp", "WebP");
+		file_dialog->add_filter("*.tres, *.res", "Texture or image resource");
 		file_dialog->set_current_path(path.is_empty() ? String("res://picture.png") : path);
 	} else {
-		file_dialog->add_filter("*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga, *.svg, *.ora", "Pictures");
+		file_dialog->add_filter("*.png, *.jpg, *.jpeg, *.webp, *.bmp, *.tga, *.svg, *.ora", "Pictures, SVG opening as vectors");
+		file_dialog->add_filter("*.tres, *.res", "Texture and image resources");
 	}
 	file_dialog->popup_file_dialog();
 }
@@ -1081,6 +1094,8 @@ void PaintEditor::_show_file_dialog(bool p_save) {
 void PaintEditor::_file_chosen(const String &p_path) {
 	if (file_dialog_saves) {
 		_save_to(p_path);
+	} else if (VectorDocument::is_vector_path(p_path)) {
+		open_vector.call(p_path);
 	} else {
 		_load(p_path);
 	}
@@ -1089,16 +1104,43 @@ void PaintEditor::_file_chosen(const String &p_path) {
 void PaintEditor::_load(const String &p_path) {
 	const Error err = document.load(p_path);
 	if (err != OK) {
-		_show_message(vformat("Could not open %s.", p_path));
+		_show_message(PaintDocument::is_resource_path(p_path) ? vformat("%s holds no picture that Paint can edit: it is another kind of resource, empty, or high dynamic range.", p_path) : vformat("Could not open %s.", p_path));
 		return;
 	}
 	// Formats that can be read but not written are saved under a new name.
 	const String extension = p_path.get_extension().to_lower();
 	path = (extension == "bmp" || extension == "tga" || extension == "svg") ? String() : p_path;
 	_structure_done(true);
+	if (document.drops_compression) {
+		_show_message("This picture is GPU-compressed. Saving it from Paint stores it uncompressed.");
+	}
+}
+
+void PaintEditor::_adopt(const Ref<Image> &p_image, const String &p_name) {
+	document.adopt(p_image, p_name);
+	path = String();
+	_structure_done(true);
+}
+
+void PaintEditor::open_picture(const Ref<Image> &p_image, const String &p_name) {
+	ERR_FAIL_COND(p_image.is_null() || p_image->is_empty());
+	_ask_discard(callable_mp(this, &PaintEditor::_adopt).bind(p_image, p_name));
+}
+
+void PaintEditor::set_vector_callbacks(const Callable &p_open, const Callable &p_new) {
+	open_vector = p_open;
+	new_vector = p_new;
+}
+
+void PaintEditor::new_picture() {
+	_ask_discard(callable_mp(this, &PaintEditor::_show_new_dialog));
 }
 
 void PaintEditor::open(const String &p_path) {
+	if (VectorDocument::is_vector_path(p_path)) {
+		open_vector.call(p_path);
+		return;
+	}
 	// The same picture again only brings it to the front.
 	if (p_path != path) {
 		_ask_discard(callable_mp(this, &PaintEditor::_load).bind(p_path));
@@ -1108,7 +1150,7 @@ void PaintEditor::open(const String &p_path) {
 bool PaintEditor::_save_to(const String &p_path) {
 	const Error err = document.save(p_path);
 	if (err != OK) {
-		_show_message(vformat("Could not save %s.", p_path));
+		_show_message(err == ERR_ALREADY_EXISTS && PaintDocument::is_resource_path(p_path) ? vformat("%s holds something other than a picture, so it was left alone.", p_path) : vformat("Could not save %s.", p_path));
 		return false;
 	}
 	path = p_path;
@@ -1161,7 +1203,7 @@ void PaintContextMenu::get_options(const OptionsData &p_data) {
 		return;
 	}
 	const String extension = files[0].get_extension().to_lower();
-	if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "bmp" || extension == "tga" || extension == "svg" || extension == "ora") {
+	if (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp" || extension == "bmp" || extension == "tga" || extension == "svg" || extension == "ora" || (PaintDocument::is_resource_path(files[0]) && PaintDocument::is_artwork_class(ResourceLoader::get_resource_type(files[0]))) || VectorDocument::is_vector_path(files[0])) {
 		add_context_menu_item("Edit in Paint", callable_mp(this, &PaintContextMenu::_chosen), Ref<Texture2D>());
 	}
 }
@@ -1184,16 +1226,106 @@ PaintEditorPlugin::PaintEditorPlugin() {
 	dock->set_available_layouts(EditorDock::DOCK_LAYOUT_MAIN_SCREEN);
 	editor = memnew(PaintEditor);
 	dock->add_child(editor);
+	vector_editor = memnew(VectorEditor);
+	vector_editor->hide();
+	dock->add_child(vector_editor);
+	editor->set_vector_callbacks(callable_mp(this, &PaintEditorPlugin::_open_vector), callable_mp(this, &PaintEditorPlugin::_new_vector));
+	vector_editor->set_raster_callbacks(callable_mp(this, &PaintEditorPlugin::_new_raster), callable_mp(this, &PaintEditorPlugin::_open_picture));
 	// As the built-in editors do: the dock stays for the life of the editor,
 	// which frees it. Taking it out on exit would leave it to nobody.
 	EditorDockManager::get_singleton()->add_dock(dock);
+}
+
+// The tab holds a raster and a vector editor, each keeping its own picture.
+void PaintEditorPlugin::_show_vector(bool p_vector) {
+	editor->set_visible(!p_vector);
+	vector_editor->set_visible(p_vector);
+}
+
+void PaintEditorPlugin::_open_vector(const String &p_path) {
+	_show_vector(true);
+	vector_editor->open(p_path);
+}
+
+void PaintEditorPlugin::_new_vector() {
+	_show_vector(true);
+	vector_editor->new_picture();
+}
+
+void PaintEditorPlugin::_new_raster() {
+	_show_vector(false);
 }
 
 void PaintEditorPlugin::_open(const String &p_path) {
 	// Forced, because the script editor refuses other requests to leave it, and
 	// this one is the user's own.
 	EditorDockManager::get_singleton()->force_focus_dock(dock);
-	editor->open(p_path);
+	if (VectorDocument::is_vector_path(p_path)) {
+		_open_vector(p_path);
+	} else {
+		_show_vector(false);
+		editor->open(p_path);
+	}
+}
+
+void PaintEditorPlugin::_ask_shader(const Ref<NoiseTexture2D> &p_texture) {
+	shader_source = p_texture;
+	if (!shader_dialog) {
+		shader_dialog = memnew(EditorFileDialog);
+		shader_dialog->set_file_mode(FileDialog::FILE_MODE_SAVE_FILE);
+		shader_dialog->set_title("Noise to Shader");
+		shader_dialog->add_filter("*.gdshader", "Shader");
+		shader_dialog->connect("file_selected", callable_mp(this, &PaintEditorPlugin::_shader_chosen));
+		EditorNode::get_singleton()->get_gui_base()->add_child(shader_dialog);
+	}
+	// Beside the texture, or beside the scene that holds it.
+	const String source = p_texture->get_path().get_slice("::", 0);
+	const String folder = source.begins_with("res://") ? source.get_base_dir() : String("res://");
+	const String name = p_texture->get_path().is_resource_file() ? source.get_file().get_basename() : String("noise");
+	shader_dialog->set_current_path(folder.path_join(name + ".gdshader"));
+	shader_dialog->popup_file_dialog();
+}
+
+void PaintEditorPlugin::_shader_chosen(const String &p_path) {
+	String result;
+	paint_noise_to_shader(shader_source, p_path, result);
+	shader_source.unref();
+	EditorNode::get_singleton()->show_warning(result, "Noise to Shader");
+}
+
+void PaintEditorPlugin::_open_picture(const Ref<Image> &p_image, const String &p_name) {
+	EditorDockManager::get_singleton()->force_focus_dock(dock);
+	_show_vector(false);
+	editor->open_picture(p_image, p_name);
+}
+
+// Artwork opens here when it is what the inspector has been given. A texture
+// unfolded among a node's properties is left to the inspector.
+bool PaintEditorPlugin::handles(Object *p_object) const {
+	Resource *resource = Object::cast_to<Resource>(p_object);
+	if (!resource || InspectorDock::get_inspector_singleton()->get_edited_object() != p_object) {
+		return false;
+	}
+	const String path = resource->get_path();
+	if (!path.is_resource_file()) {
+		return false; // Saved inside a scene or another resource.
+	}
+	if (path.has_extension("svg") || resource->is_class("DPITexture")) {
+		return true;
+	}
+	if (PaintDocument::is_resource_path(path)) {
+		return PaintDocument::is_artwork_class(resource->get_class()) && PaintDocument::artwork_image(Ref<Resource>(resource)).is_valid();
+	}
+	// Pictures the project imports.
+	const String extension = path.get_extension().to_lower();
+	return (extension == "png" || extension == "jpg" || extension == "jpeg" || extension == "webp") && (resource->is_class("CompressedTexture2D") || resource->is_class("Image"));
+}
+
+void PaintEditorPlugin::edit(Object *p_object) {
+	const Resource *resource = Object::cast_to<Resource>(p_object);
+	if (resource) {
+		_open(resource->get_path());
+	}
 }
 
 void PaintEditorPlugin::_notification(int p_what) {
@@ -1202,18 +1334,29 @@ void PaintEditorPlugin::_notification(int p_what) {
 			context_menu.instantiate();
 			context_menu->set_open_callback(callable_mp(this, &PaintEditorPlugin::_open));
 			add_context_menu_plugin(EditorContextMenuPlugin::CONTEXT_SLOT_FILESYSTEM, context_menu);
+			noise_inspector.instantiate();
+			noise_inspector->set_callbacks(callable_mp(this, &PaintEditorPlugin::_open_picture), callable_mp(this, &PaintEditorPlugin::_ask_shader));
+			add_inspector_plugin(noise_inspector);
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			remove_context_menu_plugin(context_menu);
 			context_menu.unref();
+			remove_inspector_plugin(noise_inspector);
+			noise_inspector.unref();
 		} break;
 	}
 }
 
 String PaintEditorPlugin::get_unsaved_status(const String &p_for_scene) const {
-	return p_for_scene.is_empty() ? editor->unsaved_message() : String();
+	if (!p_for_scene.is_empty()) {
+		return String();
+	}
+	const String raster = editor->unsaved_message();
+	const String vector = vector_editor->unsaved_message();
+	return raster.is_empty() || vector.is_empty() ? raster + vector : raster + "\n" + vector;
 }
 
 void PaintEditorPlugin::save_external_data() {
 	editor->save_if_possible();
+	vector_editor->save_if_possible();
 }

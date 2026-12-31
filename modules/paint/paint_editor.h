@@ -2,6 +2,7 @@
 #pragma once
 
 #include "paint_canvas.h"
+#include "paint_noise.h"
 
 #include "editor/docks/editor_dock.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
@@ -120,9 +121,13 @@ class PaintEditor : public VBoxContainer {
 	void _show_file_dialog(bool p_save);
 	void _file_chosen(const String &p_path);
 	void _load(const String &p_path);
+	void _adopt(const Ref<Image> &p_image, const String &p_name);
 	bool _save_to(const String &p_path);
 	void _save();
 	void _show_message(const String &p_text);
+
+	Callable open_vector;
+	Callable new_vector;
 
 protected:
 	static void _bind_methods() {}
@@ -131,6 +136,11 @@ protected:
 public:
 	// Opens a picture, asking first if the current one has unsaved changes.
 	void open(const String &p_path);
+	// The same for a picture made elsewhere, which has no file yet.
+	void open_picture(const Ref<Image> &p_image, const String &p_name);
+	// Vector pictures are handed to the other editor.
+	void set_vector_callbacks(const Callable &p_open, const Callable &p_new);
+	void new_picture();
 	String unsaved_message() const;
 	void save_if_possible();
 
@@ -153,20 +163,36 @@ public:
 	void set_open_callback(const Callable &p_open) { open = p_open; }
 };
 
+class VectorEditor;
+
 class PaintEditorPlugin : public EditorPlugin {
 	GDCLASS(PaintEditorPlugin, EditorPlugin);
 
 	EditorDock *dock = nullptr;
 	PaintEditor *editor = nullptr;
+	VectorEditor *vector_editor = nullptr;
 	Ref<PaintContextMenu> context_menu;
 
+	void _show_vector(bool p_vector);
+	void _open_vector(const String &p_path);
+	void _new_vector();
+	void _new_raster();
+	Ref<PaintNoiseInspector> noise_inspector;
+	EditorFileDialog *shader_dialog = nullptr;
+	Ref<NoiseTexture2D> shader_source;
+
 	void _open(const String &p_path);
+	void _open_picture(const Ref<Image> &p_image, const String &p_name);
+	void _ask_shader(const Ref<NoiseTexture2D> &p_texture);
+	void _shader_chosen(const String &p_path);
 
 protected:
 	void _notification(int p_what);
 
 public:
 	virtual String get_plugin_name() const override { return "Paint"; }
+	virtual bool handles(Object *p_object) const override;
+	virtual void edit(Object *p_object) override;
 	virtual String get_unsaved_status(const String &p_for_scene = "") const override;
 	virtual void save_external_data() override;
 
