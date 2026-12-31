@@ -8,18 +8,26 @@
 - **C# completion and error marking** inside that editor, and error marking for Blood.
 - **Claude Code support.** An MCP server inside the editor, and a chat sidebar.
 - **Paint**, an image editor for textures and sprites, in its own tab.
+- **VRM models** (0.x and 1.0) import without an add-on, with the **MToon** toon
+  shader, which you can also put on any mesh.
+- **Bone editing in the 3D view:** click a bone and drag it, add, rename and
+  delete bones, and set up IK and spring bones.
 - **GDScript++**, in `.gdp` files: GDScript with sized and unsigned numbers, `@private` and
   `@protected`, overloading, operator functions, structs and unions. Your `.gd` files need no
   changes. See [docs/gdscript.md](docs/gdscript.md).
 
-Most features live in three engine modules. Godot's own source gets three patches:
-[one](patches/paradoxware-theme.patch) colours the editor to match our splash
-screen (it replaces the "Default" colour preset, so the other presets in Editor
-Settings still work), and [one](patches/paradoxware-features.patch) holds
-GDScript++, the lookup for export templates carried beside the editor and the
-longer list of text files. A third, [small one](patches/paradoxware-identity.patch), lets the desktop tell this
-editor's windows from official Godot's. Moving to a newer Godot release means changing the tag in `build.sh` and
-checking that the patches still apply.
+Most features live in four engine modules. Godot's own source gets five patches:
+
+| Patch | What it does |
+|---|---|
+| [theme](patches/paradoxware-theme.patch) | Colours the editor to match our splash screen. It replaces the "Default" colour preset, so the other presets in Editor Settings still work. |
+| [features](patches/paradoxware-features.patch) | GDScript++, the lookup for export templates carried beside the editor, and the longer list of text files. |
+| [identity](patches/paradoxware-identity.patch) | Lets the desktop tell this editor's windows from official Godot's. |
+| [skeleton](patches/paradoxware-skeleton.patch) | Bone editing, IK and spring bones in the 3D view. |
+| [mtoon menu](patches/paradoxware-mtoon-menu.patch) | Adds "MToon Material" to the material menu. |
+
+Moving to a newer Godot release means changing the tag in
+`tools/prepare-engine.sh` and checking that the patches still apply.
 
 Not affiliated with or endorsed by the Godot Foundation.
 
@@ -205,6 +213,83 @@ It saves PNG, JPG, WebP and OpenRaster (`.ora`), which GIMP and Krita also open.
 PNG, JPG and WebP cannot hold layers, so a layered picture saved as one of those
 keeps its layers in an `.ora` file beside it.
 
+### Texture resources
+
+Image, ImageTexture and PortableCompressedTexture2D resources (`.tres`, `.res`)
+open in Paint and are saved in place, so scenes that use them update. Opening
+such a resource, or an imported PNG, JPG or WebP, brings up Paint. A texture
+unfolded among a node's properties stays in the inspector. Saving keeps the
+pixel format and mipmaps when nothing would be lost; a GPU-compressed
+ImageTexture or Image is saved uncompressed. Layers go in a file named after the
+resource, such as `art.tres.ora`.
+
+### Noise textures
+
+A NoiseTexture2D has two buttons at the top of the inspector. **To Picture**
+opens its pixels in Paint as a new picture. **To Shader** writes a `.gdshader`
+that works out the same noise on the GPU, and a material that uses it, with the
+seed, frequency and other numbers as uniforms. It is a 2D (`canvas_item`)
+shader and needs a FastNoiseLite. It matches the texture to within a shade,
+except for progressive domain warp with many octaves and a high lacunarity (the
+defaults of that mode), where the GPU's rounding shows.
+
+### Vector pictures
+
+SVG files and DPITexture resources open in a vector editor in the same tab:
+select, move and resize shapes, drag their points, draw rectangles, ellipses,
+lines and Bézier paths, set fill and outline, reorder, rotate and flip, with
+undo. Only the tags you edit are rewritten; the rest of the file is kept as it
+was. Text can be moved but not typed or edited, and gradients and style sheets
+are kept but have no controls.
+
+## VRM models and MToon
+
+Put a `.vrm` file in a project and it imports as a scene. VRM 0.x and 1.0 both
+work, and no add-on is needed. You get:
+
+- The humanoid bones renamed to Godot's humanoid profile, so animations can be
+  shared between characters.
+- MToon materials, and expressions and look directions as animations.
+- Spring bones (hair, skirts) that move in the running game, with their
+  colliders.
+- VRM 1.0 node constraints (roll, aim and rotation).
+- The head hidden from the first-person camera. The import options choose how.
+
+If a project has the [godot-vrm](https://github.com/V-Sekai/godot-vrm) add-on
+enabled, the add-on keeps doing the import. Note that its 2.0.1 release imports a
+`.vrm` as a plain glTF model in Godot 4.8, so disabling it and reimporting is
+the way to get the VRM features.
+
+A project that uses these imports, or our spring bones, needs our editor and
+[our export templates](#export-templates).
+
+**MToon** also works without a VRM model. In any material slot that takes both
+StandardMaterial3D and ShaderMaterial, choose **MToon Material** to make a new
+one, or **Convert to MToon Material** to keep a material's colour, textures and
+tiling.
+
+## Editing bones
+
+Select a Skeleton3D and work in the 3D view.
+
+- **Click a bone** (the joint or along its length) to select it. The inspector
+  shows its name, pose, rest and, for a spring bone, its spring settings.
+- **Drag the move, rotate or scale handles.** They change the bone itself and the
+  mesh stays where it is. With **Pose** on, or an animation open, they pose the
+  bone instead, and with an animation open they also write keys.
+- **IK** in the toolbar makes a dragged bone pull the bones above it along. The
+  number beside it says how many.
+- **Right-click a bone** in the inspector's list to add a child bone, delete it,
+  **Convert to Spring Bone**, or **Add IK to This Bone**, which adds a two-bone
+  IK with a target and a pole you can drag and animate.
+
+Spring bones are not only for hair: a few of them make a slime jiggle.
+
+Adding, renaming and deleting bones needs a skeleton that belongs to the scene
+you are editing. An imported model's skeleton is rebuilt from the model file, so
+right-click the model in the Scene dock and choose **Make Local** first. Renaming a bone
+updates skins, spring bones and constraints, but not animation tracks.
+
 ## Claude
 
 The **Claude** dock on the right asks your own Claude Code about the open
@@ -242,6 +327,14 @@ editor in `engine/bin/`.
 - [Scintilla 5.7.0 and Lexilla 5.6.0](https://www.scintilla.org), by Neil
   Hodgson. Their licence files are in
   [modules/scintilla/thirdparty](modules/scintilla/thirdparty).
+- [FastNoiseLite](https://github.com/Auburn/FastNoiseLite) 1.1.0, MIT licence,
+  by Jordan Peck: its GLSL version, adapted for the noise-to-shader conversion.
+- [godot-vrm](https://github.com/V-Sekai/godot-vrm), MIT licence, by the V-Sekai
+  contributors and the VRM Consortium: the VRM importer is a C++ rewrite that
+  follows it. See [modules/vrm/LICENSE.godot-vrm](modules/vrm/LICENSE.godot-vrm).
+- [Godot MToon Shader](https://github.com/V-Sekai/Godot-MToon-Shader), MIT
+  licence, by the V-Sekai contributors and Masataka SUMI. See
+  [modules/vrm/mtoon/LICENSE](modules/vrm/mtoon/LICENSE).
 
 ## Licence
 

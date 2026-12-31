@@ -1,0 +1,75 @@
+diff --git a/editor/inspector/editor_resource_picker.cpp b/editor/inspector/editor_resource_picker.cpp
+index 5e04428..930ac59 100644
+--- a/editor/inspector/editor_resource_picker.cpp
++++ b/editor/inspector/editor_resource_picker.cpp
+@@ -604,6 +604,21 @@ void EditorResourcePicker::_edit_menu_cbk(int p_which) {
+ 				break;
+ 			}
+ 
++			if (p_which >= MATERIAL_PRESET_BASE_ID && p_which < CONVERT_BASE_ID) {
++				const int preset = p_which - MATERIAL_PRESET_BASE_ID;
++				ERR_FAIL_INDEX(preset, material_presets.size());
++				Ref<Resource> resp = material_presets[preset].second();
++				ERR_BREAK(resp.is_null());
++				EditorNode::setup_built_in_resource(resp, _get_owner_path());
++				Ref<Resource> old_edited_resource = edited_resource;
++				edited_resource = resp;
++				_resource_changed();
++				if (bool(EDITOR_GET("interface/inspector/open_resources_in_current_inspector"))) {
++					emit_signal(SNAME("_resource_expand_requested"), edited_resource, false);
++				}
++				break;
++			}
++
+ 			if (p_which >= CONVERT_BASE_ID) {
+ 				int to_type = p_which - CONVERT_BASE_ID;
+ 				Vector<Ref<EditorResourceConversionPlugin>> conversions = EditorNode::get_singleton()->find_resource_conversion_plugin_for_resource(edited_resource);
+@@ -652,6 +667,10 @@ void EditorResourcePicker::_edit_menu_cbk(int p_which) {
+ 	}
+ }
+ 
++void EditorResourcePicker::add_material_preset(const String &p_label, MaterialPreset p_create) {
++	material_presets.push_back(Pair<String, MaterialPreset>(p_label, p_create));
++}
++
+ void EditorResourcePicker::set_create_options(Object *p_menu_node) {
+ 	_ensure_resource_menu();
+ 	// If a subclass implements this method, use it to replace all create items.
+@@ -700,6 +719,13 @@ void EditorResourcePicker::set_create_options(Object *p_menu_node) {
+ 			idx++;
+ 		}
+ 
++		if (allowed_types.has(SNAME("StandardMaterial3D")) && allowed_types.has(SNAME("ShaderMaterial"))) {
++			for (int i = 0; i < material_presets.size(); i++) {
++				edit_menu->add_icon_item(EditorNode::get_singleton()->get_class_icon(SNAME("ShaderMaterial")), material_presets[i].first, MATERIAL_PRESET_BASE_ID + i);
++				edit_menu->set_item_auto_translate_mode(-1, AUTO_TRANSLATE_MODE_DISABLED);
++			}
++		}
++
+ 		if (edit_menu->get_item_count()) {
+ 			edit_menu->add_separator();
+ 		}
+diff --git a/editor/inspector/editor_resource_picker.h b/editor/inspector/editor_resource_picker.h
+index 290fb7e..56287fd 100644
+--- a/editor/inspector/editor_resource_picker.h
++++ b/editor/inspector/editor_resource_picker.h
+@@ -82,9 +82,19 @@ class EditorResourcePicker : public HBoxContainer {
+ 		OBJ_MENU_SHOW_IN_FILE_SYSTEM,
+ 
+ 		TYPE_BASE_ID = 100,
++		MATERIAL_PRESET_BASE_ID = 900,
+ 		CONVERT_BASE_ID = 1000,
+ 	};
+ 
++public:
++	// Ready-made materials that a module offers under "New" in the menu of any
++	// slot that takes a 3D shader material.
++	typedef Ref<Resource> (*MaterialPreset)();
++	static void add_material_preset(const String &p_label, MaterialPreset p_create);
++
++private:
++	static inline Vector<Pair<String, MaterialPreset>> material_presets;
++
+ 	Object *resource_owner = nullptr;
+ 	StringName property_path;
+ 
