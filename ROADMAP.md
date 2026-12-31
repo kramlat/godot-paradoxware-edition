@@ -9,10 +9,16 @@ date.
   is in the editor now, and it grows as projects need it. It should feel familiar
   to anyone who knows Photoshop or GIMP: their tool names, shortcuts and habits.
   Coming: pen pressure, tilt and the eraser end for drawing tablets such as
-  Wacom, icons on the toolbar, Photoshop brushes (`.abr`), lasso, polygonal
-  lasso and magic wand, selecting by region and by colour, gradients, patterns
-  and bucket fill with either, smudge, burn, dodge and blur brushes, and more
-  filters.
+  Wacom, Photoshop brushes (`.abr`), more filters, and the rest of GIMP's
+  toolbox, added a few tools at a time and written in our own code:
+  - Selecting: ellipse, lasso, polygonal lasso, magic wand, by region, by
+    colour, intelligent scissors and foreground select. (Rectangle is there.)
+  - Transforming: crop, rotate, scale, shear, flip, perspective, the unified,
+    handle, 3D, warp and cage transforms, and alignment. (Move is there.)
+  - Painting: gradient, patterns for brush and bucket, airbrush, ink, a
+    natural-media brush, clone, perspective clone, heal, smudge, blur and
+    sharpen, dodge and burn. (Pencil, brush, eraser and fill are there.)
+  - Others: paths, text, measure and zoom. (Colour picker is there.)
 - **UV editor**: unwrap and edit the texture coordinates of meshes, in the manner
   of Blender's.
 - **Bone editor**: add bones to a mesh and bind the mesh to them, without leaving
@@ -24,17 +30,12 @@ date.
   slime with a few spring bones turns all jiggly.
 - **Convert a bone to a spring bone**: one option on a bone turns it, and the
   chain below it, into a spring bone.
-- **Stretchy spring bones**: a setting that lets a spring bone lengthen and
-  shorten as it swings, so that soft things squash and stretch.
 - **IK posing for animation**: drag a hand or a foot in the viewport, let inverse
   kinematics turn the bones above it, and key the result into the
   AnimationPlayer, instead of editing each bone's rotation and position by hand.
   The IK target has its own handle: selecting it shows red, green and blue arrows
   for the X, Y and Z axes. Dragging an arrow moves the target along that axis,
   and the bones pose live as it moves.
-- **Generate IK handles from a skeleton**: one step adds targets for the hands
-  and feet, and elbow and knee directions, to a humanoid skeleton. VRM imports
-  name their bones in a standard way, so for them it needs no setting up.
 - **Mesh editing**: model in the editor in the manner of 3ds Max: select and
   move vertices, edges and faces, extrude, bevel, cut and the like.
 - **Audio editor**: record and edit sounds in the manner of Audacity: trim, cut,

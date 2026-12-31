@@ -1,5 +1,5 @@
 diff --git a/editor/animation/animation_track_editor.cpp b/editor/animation/animation_track_editor.cpp
-index f5b1b79..4572f14 100644
+index f5b1b79..03c952c 100644
 --- a/editor/animation/animation_track_editor.cpp
 +++ b/editor/animation/animation_track_editor.cpp
 @@ -48,6 +48,7 @@
@@ -23,12 +23,74 @@ index f5b1b79..4572f14 100644
  			}
  
  			// Don't overlap track keys if they start at 0.
+@@ -6199,6 +6206,7 @@ void AnimationTrackEditor::_key_selected(int p_key, bool p_single, int p_track)
+ 	KeyInfo ki;
+ 	ki.pos = animation->track_get_key_time(p_track, p_key);
+ 	selection[sk] = ki;
++	key_clicked = p_single;
+ 
+ 	_redraw_tracks();
+ 	_update_key_edit();
+@@ -6285,10 +6293,15 @@ void AnimationTrackEditor::_update_key_edit_callback() {
+ 	}
+ 	update_key_edit_pending = false;
+ 
++	const bool clicked = key_clicked;
++	key_clicked = false;
+ 	_clear_key_edit();
+ 	if (animation.is_null()) {
+ 		return;
+ 	}
++	if (clicked) {
++		key_properties_wanted = Input::get_singleton()->is_key_pressed(Key::ALT);
++	}
+ 
+ 	if (selection.size() == 1) {
+ 		key_edit = memnew(AnimationTrackKeyEdit);
+@@ -6304,6 +6317,22 @@ void AnimationTrackEditor::_update_key_edit_callback() {
+ 			return; // Probably in the process of rearranging the keys.
+ 		}
+ 		float ofs = animation->track_get_key_time(key_edit->track, key_id);
++
++#ifndef _3D_DISABLED
++		const Animation::TrackType type = animation->track_get_type(key_edit->track);
++		const NodePath track_path = animation->track_get_path(key_edit->track);
++		Node *moved = root ? root->get_node_or_null(track_path) : nullptr;
++		const bool is_transform = type == Animation::TYPE_POSITION_3D || type == Animation::TYPE_ROTATION_3D || type == Animation::TYPE_SCALE_3D;
++		if (is_transform && !key_properties_wanted && Skeleton3DEditor::is_skeleton_track(moved, track_path)) {
++			// The handles edit the key: go to its time and show what it moves.
++			_clear_key_edit();
++			if (clicked) {
++				_timeline_changed(ofs, false);
++				Skeleton3DEditor::show_track(moved, track_path);
++			}
++			return;
++		}
++#endif // _3D_DISABLED
+ 		key_edit->key_ofs = ofs;
+ 		key_edit->root_path = root;
+ 
+diff --git a/editor/animation/animation_track_editor.h b/editor/animation/animation_track_editor.h
+index f600be5..c86b0b5 100644
+--- a/editor/animation/animation_track_editor.h
++++ b/editor/animation/animation_track_editor.h
+@@ -780,6 +780,10 @@ class AnimationTrackEditor : public VBoxContainer {
+ 	AnimationTrackKeyEdit *key_edit = nullptr;
+ 	AnimationMultiTrackKeyEdit *multi_key_edit = nullptr;
+ 	bool update_key_edit_pending = false;
++	// ParadoxWare: a click on a key of a bone or IK target shows that to pose,
++	// and with Alt held the key's own properties.
++	bool key_clicked = false;
++	bool key_properties_wanted = false;
+ 	void _update_key_edit();
+ 	void _update_key_edit_callback();
+ 	void _clear_key_edit();
 diff --git a/editor/scene/3d/skeleton_3d_editor_bones.cpp b/editor/scene/3d/skeleton_3d_editor_bones.cpp
 new file mode 100644
-index 0000000..ac2837c
+index 0000000..a14fff4
 --- /dev/null
 +++ b/editor/scene/3d/skeleton_3d_editor_bones.cpp
-@@ -0,0 +1,996 @@
+@@ -0,0 +1,1170 @@
 +/**************************************************************************/
 +/*  skeleton_3d_editor_bones.cpp                                          */
 +/**************************************************************************/
@@ -42,6 +104,7 @@ index 0000000..ac2837c
 +#include "editor/animation/animation_player_editor_plugin.h"
 +#include "editor/animation/animation_track_editor.h"
 +#include "editor/docks/inspector_dock.h"
++#include "editor/editor_data.h"
 +#include "editor/editor_node.h"
 +#include "editor/editor_string_names.h"
 +#include "editor/editor_undo_redo_manager.h"
@@ -148,7 +211,9 @@ index 0000000..ac2837c
 +	}
 +	const Vector<Node3D *> targets = get_ik_targets();
 +	const int index = p_id - skeleton->get_bone_count();
-+	ERR_FAIL_INDEX_V(index, targets.size(), Transform3D());
++	if (index < 0 || index >= targets.size()) {
++		return Transform3D(); // Asked while undo is taking the target away.
++	}
 +	return skeleton->get_global_transform().affine_inverse() * targets[index]->get_global_transform();
 +}
 +
@@ -173,12 +238,22 @@ index 0000000..ac2837c
 +void Skeleton3DEditor::select_ik_target(int p_index) {
 +	select_bone(-1);
 +	selected_ik = p_index;
++	const Vector<Node3D *> targets = get_ik_targets();
++	selected_target = p_index >= 0 && p_index < targets.size() ? targets[p_index]->get_instance_id() : ObjectID();
 +	_update_gizmo_visible(); // Puts the move handles on the target.
 +	update_handles();
 +}
 +
 +void Skeleton3DEditor::update_handles() {
 +	if (skeleton) {
++		// Undo can take away the target the handles are on.
++		if (selected_ik >= 0) {
++			const Vector<Node3D *> targets = get_ik_targets();
++			if (selected_ik >= targets.size() || targets[selected_ik]->get_instance_id() != selected_target) {
++				select_bone(-1);
++				_update_gizmo_visible();
++			}
++		}
 +		_draw_handles();
 +	}
 +}
@@ -475,6 +550,7 @@ index 0000000..ac2837c
 +void Skeleton3DEditor::select_bone_of(Skeleton3D *p_skeleton, const String &p_bone) {
 +	pending_skeleton = p_skeleton->get_instance_id();
 +	pending_bone = p_bone;
++	pending_target = ObjectID();
 +	if (singleton && singleton->skeleton == p_skeleton) {
 +		callable_mp(singleton, &Skeleton3DEditor::_select_pending).call_deferred();
 +	}
@@ -485,9 +561,70 @@ index 0000000..ac2837c
 +		return;
 +	}
 +	const int bone = skeleton->find_bone(pending_bone);
++	const Node3D *target = ObjectDB::get_instance<Node3D>(pending_target);
 +	pending_skeleton = ObjectID();
-+	if (bone >= 0) {
++	pending_target = ObjectID();
++	if (target) {
++		const int index = get_ik_targets().find(const_cast<Node3D *>(target));
++		if (index >= 0) {
++			select_ik_target(index);
++		}
++	} else if (bone >= 0) {
 +		select_bone(bone);
++	}
++}
++
++// The skeleton whose IK uses this node as a target or a pole.
++static Skeleton3D *_skeleton_of_target(Node *p_node) {
++	Skeleton3D *skeleton = p_node ? Object::cast_to<Skeleton3D>(p_node->get_parent()) : nullptr;
++	for (int i = 0; skeleton && i < skeleton->get_child_count(); i++) {
++		Node *child = skeleton->get_child(i);
++		if (!child->is_class("IKModifier3D")) {
++			continue;
++		}
++		const int count = child->call("get_setting_count");
++		for (int j = 0; j < count; j++) {
++			for (const char *property : { "target_node", "pole_node" }) {
++				bool valid = false;
++				const NodePath path = child->get(vformat("settings/%d/%s", j, property), &valid);
++				if (valid && !path.is_empty() && child->get_node_or_null(path) == p_node) {
++					return skeleton;
++				}
++			}
++		}
++	}
++	return nullptr;
++}
++
++bool Skeleton3DEditor::is_skeleton_track(Node *p_node, const NodePath &p_path) {
++	const Skeleton3D *skeleton = Object::cast_to<Skeleton3D>(p_node);
++	if (skeleton && p_path.get_subname_count()) {
++		return skeleton->find_bone(p_path.get_subname(0)) >= 0;
++	}
++	return _skeleton_of_target(p_node) != nullptr;
++}
++
++void Skeleton3DEditor::show_track(Node *p_node, const NodePath &p_path) {
++	if (!is_skeleton_track(p_node, p_path)) {
++		return;
++	}
++	Skeleton3D *skeleton = Object::cast_to<Skeleton3D>(p_node);
++	pending_target = ObjectID();
++	if (!skeleton) {
++		skeleton = _skeleton_of_target(p_node);
++		pending_target = p_node->get_instance_id();
++	}
++	pending_skeleton = skeleton->get_instance_id();
++	pending_bone = p_path.get_subname_count() ? String(p_path.get_subname(0)) : String();
++
++	if (InspectorDock::get_inspector_singleton()->get_edited_object() != skeleton) {
++		EditorSelection *selection = EditorNode::get_singleton()->get_editor_selection();
++		selection->clear();
++		selection->add_node(skeleton);
++		EditorNode::get_singleton()->push_item(skeleton);
++	}
++	if (singleton && singleton->skeleton == skeleton) {
++		callable_mp(singleton, &Skeleton3DEditor::_select_pending).call_deferred();
 +	}
 +}
 +
@@ -576,6 +713,15 @@ index 0000000..ac2837c
 +			disable(_locked_reason());
 +		}
 +	}
++	if (p_bone >= 0) {
++		bone_menu->add_separator();
++	}
++	bone_menu->add_icon_item(get_editor_theme_icon(SNAME("TwoBoneIK3D")), TTR("Add IK to Hands and Feet"), BONE_MENU_LIMBS);
++	if (!_can_add_to_skeleton()) {
++		disable(_locked_reason());
++	} else if (_find_limbs().is_empty()) {
++		disable(TTR("No hand or foot bones without IK were found by name, such as LeftHand or RightFoot."));
++	}
 +	bone_menu->reset_size();
 +	bone_menu->set_position(DisplayServer::get_singleton()->mouse_get_position());
 +	bone_menu->popup();
@@ -603,7 +749,10 @@ index 0000000..ac2837c
 +			_make_spring_bone(menu_bone);
 +		} break;
 +		case BONE_MENU_IK: {
-+			_add_ik(menu_bone);
++			_add_ik(Vector<int>{ menu_bone });
++		} break;
++		case BONE_MENU_LIMBS: {
++			_add_ik(_find_limbs());
 +		} break;
 +	}
 +}
@@ -945,71 +1094,158 @@ index 0000000..ac2837c
 +	ur->commit_action();
 +}
 +
-+// A two-bone IK with the bone at its end, its target and its pole.
-+void Skeleton3DEditor::_add_ik(int p_bone) {
-+	if (!_can_add_to_skeleton() || p_bone < 0 || p_bone >= skeleton->get_bone_count()) {
++// Which hand or foot a bone is, going by the names common rigs give them
++// (humanoid profile and VRM, Mixamo, VRoid, Blender): 0 left hand, 1 right
++// hand, 2 left foot, 3 right foot, -1 none of them.
++static int _limb_end(const String &p_name) {
++	String name = p_name.to_lower().trim_prefix("mixamorig").replace("j_bip_", "");
++	for (const char *separator : { "_", ".", "-", " ", ":" }) {
++		name = name.replace(separator, "");
++	}
++	static const char *names[4][3] = {
++		{ "lefthand", "lhand", "handl" },
++		{ "righthand", "rhand", "handr" },
++		{ "leftfoot", "lfoot", "footl" },
++		{ "rightfoot", "rfoot", "footr" },
++	};
++	for (int limb = 0; limb < 4; limb++) {
++		for (const char *known : names[limb]) {
++			if (name == known) {
++				return limb;
++			}
++		}
++	}
++	return -1;
++}
++
++// The hands and feet that can still be given IK.
++Vector<int> Skeleton3DEditor::_find_limbs() const {
++	int found[4] = { -1, -1, -1, -1 };
++	for (int i = 0; i < skeleton->get_bone_count(); i++) {
++		const int limb = _limb_end(skeleton->get_bone_name(i));
++		const int middle = skeleton->get_bone_parent(i);
++		if (limb >= 0 && found[limb] < 0 && middle >= 0 && skeleton->get_bone_parent(middle) >= 0) {
++			found[limb] = i;
++		}
++	}
++	for (int i = 0; i < skeleton->get_child_count(); i++) {
++		const TwoBoneIK3D *ik = Object::cast_to<TwoBoneIK3D>(skeleton->get_child(i));
++		for (int j = 0; ik && j < ik->get_setting_count(); j++) {
++			for (int &end : found) {
++				if (end >= 0 && ik->get_end_bone_name(j) == skeleton->get_bone_name(end)) {
++					end = -1;
++				}
++			}
++		}
++	}
++	Vector<int> ends;
++	for (const int end : found) {
++		if (end >= 0) {
++			ends.push_back(end);
++		}
++	}
++	return ends;
++}
++
++// For each bone, a two-bone IK with that bone at its end, its target and its
++// pole. They go where the bones are, so nothing moves until a target does.
++void Skeleton3DEditor::_add_ik(const Vector<int> &p_ends) {
++	if (!_can_add_to_skeleton() || p_ends.is_empty()) {
 +		return;
 +	}
-+	const int middle = skeleton->get_bone_parent(p_bone);
-+	const int root = middle < 0 ? -1 : skeleton->get_bone_parent(middle);
-+	if (root < 0) {
-+		return;
-+	}
-+	const String bone = skeleton->get_bone_name(p_bone);
++	HashSet<String> taken;
 +	const auto unused = [&](const String &p_name) {
 +		String name = p_name;
-+		for (int i = 2; skeleton->has_node(NodePath(name)); i++) {
++		for (int i = 2; skeleton->has_node(NodePath(name)) || taken.has(name); i++) {
 +			name = p_name + itos(i);
 +		}
++		taken.insert(name);
 +		return name;
 +	};
 +
-+	// The pole goes where the joint already bends, so nothing flips.
-+	const Vector3 top = skeleton->get_bone_global_rest(root).origin;
-+	const Vector3 bend = skeleton->get_bone_global_rest(middle).origin;
-+	const Transform3D end = skeleton->get_bone_global_rest(p_bone);
-+	const Vector3 line = (end.origin - top).normalized();
-+	Vector3 out = (bend - top) - line * line.dot(bend - top);
-+	if (out.length() < 0.001) {
-+		out = Vector3(0, 0, 1) - line * line.z;
-+		if (out.length() < 0.001) {
-+			out = Vector3(0, 1, 0) - line * line.y;
++	// IK runs before what follows the pose it leaves: constraints and springs.
++	int before = 0;
++	for (; before < skeleton->get_child_count(); before++) {
++		Node *child = skeleton->get_child(before);
++		if (child->is_class("VRMConstraints3D") || child->is_class("VRMSpringBones3D") || child->is_class("SpringBoneSimulator3D")) {
++			break;
 +		}
 +	}
-+	const real_t reach = MAX(top.distance_to(bend), 0.05);
 +
-+	Marker3D *target = memnew(Marker3D);
-+	target->set_name(unused(bone + "Target"));
-+	target->set_transform(end);
-+	Marker3D *pole = memnew(Marker3D);
-+	pole->set_name(unused(bone + "Pole"));
-+	pole->set_position(bend + out.normalized() * reach);
-+	TwoBoneIK3D *ik = memnew(TwoBoneIK3D);
-+	ik->set_name(unused(bone + "IK"));
-+	ik->set_setting_count(1);
-+	ik->set_root_bone_name(0, skeleton->get_bone_name(root));
-+	ik->set_middle_bone_name(0, skeleton->get_bone_name(middle));
-+	ik->set_end_bone_name(0, bone);
-+	ik->set_target_node(0, NodePath("../" + String(target->get_name())));
-+	ik->set_pole_node(0, NodePath("../" + String(pole->get_name())));
++	const bool has_follower = before < skeleton->get_child_count();
 +
 +	Node *owner = get_tree()->get_edited_scene_root();
 +	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
-+	ur->create_action(vformat(TTR("Add IK to '%s'"), bone), UndoRedo::MERGE_DISABLE, skeleton);
-+	for (Node *node : { (Node *)target, (Node *)pole, (Node *)ik }) {
-+		ur->add_do_method(skeleton, "add_child", node, true);
-+		ur->add_do_method(node, "set_owner", owner);
-+		ur->add_do_reference(node);
-+		ur->add_undo_method(skeleton, "remove_child", node);
++	ur->create_action(p_ends.size() == 1 ? vformat(TTR("Add IK to '%s'"), skeleton->get_bone_name(p_ends[0])) : TTR("Add IK to Hands and Feet"), UndoRedo::MERGE_DISABLE, skeleton);
++
++	Node3D *last_target = nullptr;
++	for (const int end_bone : p_ends) {
++		const int middle = skeleton->get_bone_parent(end_bone);
++		const int root = middle < 0 ? -1 : skeleton->get_bone_parent(middle);
++		if (root < 0) {
++			continue;
++		}
++		const String bone = skeleton->get_bone_name(end_bone);
++
++		// The pole goes where the joint already bends, so nothing flips. A limb
++		// that is straight, or nearly, bends as a person's does: elbows back,
++		// knees forward.
++		const Vector3 top = skeleton->get_bone_global_pose(root).origin;
++		const Vector3 bend = skeleton->get_bone_global_pose(middle).origin;
++		const Transform3D end = skeleton->get_bone_global_pose(end_bone);
++		const Vector3 line = (end.origin - top).normalized();
++		const real_t reach = MAX(top.distance_to(bend), 0.05);
++		Vector3 out = (bend - top) - line * line.dot(bend - top);
++		if (out.length() < reach * 0.05) {
++			const int limb = _limb_end(bone);
++			const Vector3 natural = Vector3(0, 0, limb == 0 || limb == 1 ? -1 : 1);
++			out = natural - line * line.dot(natural);
++			if (out.length() < 0.001) {
++				out = Vector3(0, 1, 0) - line * line.y;
++			}
++		}
++
++		Marker3D *target = memnew(Marker3D);
++		target->set_name(unused(bone + "Target"));
++		target->set_transform(end);
++		Marker3D *pole = memnew(Marker3D);
++		pole->set_name(unused(bone + "Pole"));
++		pole->set_position(bend + out.normalized() * reach);
++		TwoBoneIK3D *ik = memnew(TwoBoneIK3D);
++		ik->set_name(unused(bone + "IK"));
++		ik->set_setting_count(1);
++		ik->set_root_bone_name(0, skeleton->get_bone_name(root));
++		ik->set_middle_bone_name(0, skeleton->get_bone_name(middle));
++		ik->set_end_bone_name(0, bone);
++		ik->set_target_node(0, NodePath("../" + String(target->get_name())));
++		ik->set_pole_node(0, NodePath("../" + String(pole->get_name())));
++
++		for (Node *node : { (Node *)target, (Node *)pole, (Node *)ik }) {
++			ur->add_do_method(skeleton, "add_child", node, true);
++			ur->add_do_method(node, "set_owner", owner);
++			ur->add_do_reference(node);
++			ur->add_undo_method(skeleton, "remove_child", node);
++		}
++		if (has_follower) {
++			ur->add_do_method(skeleton, "move_child", ik, before);
++			before++;
++		}
++		last_target = target;
 +	}
 +	ur->add_do_method(this, "update_handles");
 +	ur->add_undo_method(this, "update_handles");
 +	ur->commit_action();
-+	// The target starts on top of the end bone, where a click would reach the
-+	// bone's handles first, so it is selected right away.
-+	const int added = get_ik_targets().find(target);
-+	if (added >= 0) {
-+		select_ik_target(added);
++
++	// One new target starts on top of its end bone, where a click would be taken
++	// for the bone, so it is selected right away. Four are left to choose from.
++	if (p_ends.size() == 1) {
++		const int added = get_ik_targets().find(last_target);
++		if (added >= 0) {
++			select_ik_target(added);
++		}
++	} else {
++		select_bone(-1);
++		_update_gizmo_visible();
 +	}
 +}
 +
@@ -1026,7 +1262,7 @@ index 0000000..ac2837c
 +	_update_gizmo_visible();
 +}
 diff --git a/editor/scene/3d/skeleton_3d_editor_plugin.cpp b/editor/scene/3d/skeleton_3d_editor_plugin.cpp
-index 97a07f4..3338e13 100644
+index 97a07f4..dd0cc8e 100644
 --- a/editor/scene/3d/skeleton_3d_editor_plugin.cpp
 +++ b/editor/scene/3d/skeleton_3d_editor_plugin.cpp
 @@ -32,8 +32,10 @@
@@ -1090,7 +1326,7 @@ index 97a07f4..3338e13 100644
 +	spring_hint.max = 10;
 +	spring_hint.step = 0.001;
 +	spring_hint.or_less = false;
-+	const char *spring_fields[][2] = { { "stiffness", "Stiffness" }, { "drag", "Drag" }, { "gravity_power", "Gravity" }, { "hit_radius", "Hit Radius" } };
++	const char *spring_fields[][2] = { { "stiffness", "Stiffness" }, { "drag", "Drag" }, { "stretch", "Stretch" }, { "gravity_power", "Gravity" }, { "hit_radius", "Hit Radius" } };
 +	for (const auto &field : spring_fields) {
 +		EditorPropertyFloat *editor = memnew(EditorPropertyFloat);
 +		editor->setup(spring_hint);
@@ -1556,7 +1792,7 @@ index 97a07f4..3338e13 100644
  
  void Skeleton3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 diff --git a/editor/scene/3d/skeleton_3d_editor_plugin.h b/editor/scene/3d/skeleton_3d_editor_plugin.h
-index 5927e8b..e6e35fb 100644
+index 5927e8b..d1b5527 100644
 --- a/editor/scene/3d/skeleton_3d_editor_plugin.h
 +++ b/editor/scene/3d/skeleton_3d_editor_plugin.h
 @@ -66,6 +66,18 @@ class BonePropertiesEditor : public VBoxContainer {
@@ -1578,7 +1814,7 @@ index 5927e8b..e6e35fb 100644
  	EditorInspectorSection *meta_section = nullptr;
  	AddMetadataDialog *add_meta_dialog = nullptr;
  
-@@ -112,7 +124,57 @@ class Skeleton3DEditor : public VBoxContainer {
+@@ -112,7 +124,59 @@ class Skeleton3DEditor : public VBoxContainer {
  
  	friend class Skeleton3DEditorPlugin;
  
@@ -1617,11 +1853,13 @@ index 5927e8b..e6e35fb 100644
 +	};
 +	Drag drag;
 +	int selected_ik = -1;
++	ObjectID selected_target; // The node selected_ik stood for.
 +	Button *pose_button = nullptr;
 +	Button *ik_button = nullptr;
 +	SpinBox *ik_length = nullptr;
 +	static inline ObjectID pending_skeleton;
 +	static inline String pending_bone;
++	static inline ObjectID pending_target;
 +
 +	BonePose _read_pose(int p_bone) const;
 +	void _restore_pose(const BonePose &p_pose);
@@ -1636,7 +1874,7 @@ index 5927e8b..e6e35fb 100644
  		SKELETON_OPTION_RESET_ALL_POSES,
  		SKELETON_OPTION_RESET_SELECTED_POSES,
  		SKELETON_OPTION_RESET_ALL_POSES_AND_SKIN_SCALES,
-@@ -211,7 +273,6 @@ class Skeleton3DEditor : public VBoxContainer {
+@@ -211,7 +275,6 @@ class Skeleton3DEditor : public VBoxContainer {
  	void _update_gizmo_visible();
  	void _bone_enabled_changed(const int p_bone_id);
  
@@ -1644,7 +1882,7 @@ index 5927e8b..e6e35fb 100644
  
  	void _draw_gizmo();
  	void _draw_handles();
-@@ -227,6 +288,29 @@ class Skeleton3DEditor : public VBoxContainer {
+@@ -227,6 +290,31 @@ class Skeleton3DEditor : public VBoxContainer {
  
  	int selected_bone = -1;
  
@@ -1654,6 +1892,7 @@ index 5927e8b..e6e35fb 100644
 +		BONE_MENU_DELETE,
 +		BONE_MENU_SPRING,
 +		BONE_MENU_IK,
++		BONE_MENU_LIMBS,
 +	};
 +	PopupMenu *bone_menu = nullptr;
 +	ConfirmationDialog *new_bone_dialog = nullptr;
@@ -1666,7 +1905,8 @@ index 5927e8b..e6e35fb 100644
 +	void _new_bone();
 +	void _delete_bone(int p_bone);
 +	void _make_spring_bone(int p_bone);
-+	void _add_ik(int p_bone);
++	void _add_ik(const Vector<int> &p_ends);
++	Vector<int> _find_limbs() const;
 +	void _bones_changed();
 +	bool _can_edit_bones() const;
 +	bool _can_add_to_skeleton() const;
@@ -1674,11 +1914,15 @@ index 5927e8b..e6e35fb 100644
  protected:
  	void _notification(int p_what);
  	void _node_removed(Node *p_node);
-@@ -235,6 +319,21 @@ public:
+@@ -235,6 +323,25 @@ public:
  	static Skeleton3DEditor *get_singleton() { return singleton; }
  
  	void select_bone(int p_idx);
 +	static void select_bone_of(Skeleton3D *p_skeleton, const String &p_bone);
++	// Shows the bone or IK target that a track of an animation moves, ready to
++	// pose. False if the track moves neither.
++	static bool is_skeleton_track(Node *p_node, const NodePath &p_path);
++	static void show_track(Node *p_node, const NodePath &p_path);
 +	static HashSet<String> get_spring_bones(const Skeleton3D *p_skeleton);
 +	static Ref<Resource> get_spring_joint(const Skeleton3D *p_skeleton, const String &p_bone);
 +	void rename_bone(int p_bone, const String &p_name);

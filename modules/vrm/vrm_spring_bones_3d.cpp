@@ -16,12 +16,14 @@ void VRMSpringJoint::_bind_methods() {
 	VRM_BIND(VRMSpringJoint, float, gravity_power);
 	VRM_BIND(VRMSpringJoint, Vector3, gravity_direction);
 	VRM_BIND(VRMSpringJoint, float, drag);
+	VRM_BIND(VRMSpringJoint, float, stretch);
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "bone_name"), "set_bone_name", "get_bone_name");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "hit_radius", PROPERTY_HINT_RANGE, "0,1,0.001,or_greater,suffix:m"), "set_hit_radius", "get_hit_radius");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "stiffness", PROPERTY_HINT_RANGE, "0,4,0.001,or_greater"), "set_stiffness", "get_stiffness");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "gravity_power", PROPERTY_HINT_RANGE, "0,2,0.001,or_greater,or_less"), "set_gravity_power", "get_gravity_power");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "gravity_direction"), "set_gravity_direction", "get_gravity_direction");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "drag", PROPERTY_HINT_RANGE, "0,1,0.001"), "set_drag", "get_drag");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "stretch", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_stretch", "get_stretch");
 }
 
 void VRMSpringCollider::_bind_methods() {
@@ -269,11 +271,27 @@ void VRMSpringBones3D::_process_modification(double p_delta) {
 			Vector3 next = current;
 			if (advance) {
 				next += (current - previous) * (1.0 - joint->get_drag()) +
-						rest_vector / length * (joint->get_stiffness() * p_delta) +
 						joint->get_gravity_direction() * (joint->get_gravity_power() * gravity_scale * p_delta) +
 						external_force * p_delta;
 			}
-			next = head + (next - head).normalized() * length;
+			// Motion and weight can pull a bone longer. Stiffness only turns it
+			// back towards its pose, so it is left out of the length.
+			const real_t pulled = (next - head).length();
+			if (advance) {
+				next += rest_vector / length * (joint->get_stiffness() * p_delta);
+			}
+			// A stretching joint keeps some of the length it has been pulled or
+			// pushed to, and springs back from there. Others keep their length.
+			real_t reach = length;
+			const real_t stretch = joint->get_stretch();
+			if (stretch > 0.0) {
+				// The same return speed at any frame rate.
+				const real_t kept = Math::pow(real_t(0.85), real_t(p_delta * 60.0));
+				const real_t limit = length * stretch;
+				reach += CLAMP((pulled - length) * kept, -limit, limit);
+				reach = MAX(reach, length * real_t(0.1));
+			}
+			next = head + (next - head).normalized() * reach;
 
 			const Vector3 world_scale = world.basis.get_scale_abs();
 			const real_t hit = joint->get_hit_radius() * MAX(world_scale.x, MAX(world_scale.y, world_scale.z));
@@ -307,7 +325,7 @@ void VRMSpringBones3D::_process_modification(double p_delta) {
 						next -= away.normalized() * distance;
 					}
 				}
-				next = head + (next - head).normalized() * length;
+				next = head + (next - head).normalized() * reach;
 			}
 
 			if (advance) {
@@ -319,6 +337,19 @@ void VRMSpringBones3D::_process_modification(double p_delta) {
 			const Vector3 to = base.inverse().xform(next - head).normalized();
 			if (!to.is_zero_approx()) {
 				skeleton->set_bone_pose_rotation(bone, animated * Quaternion(from, to));
+			}
+
+			// Modifiers work on a copy of the pose, so this never builds up.
+			if (stretch > 0.0) {
+				const real_t ratio = reach / length;
+				if (state.child >= 0 && skeleton->get_bone_parent(state.child) == bone) {
+					skeleton->set_bone_pose_position(state.child, child_offset * ratio);
+				} else if (state.child < 0) {
+					// A leaf has no child to move: lengthen it along its main axis.
+					Vector3 scale = skeleton->get_bone_pose_scale(bone);
+					scale[child_offset.abs().max_axis_index()] *= ratio;
+					skeleton->set_bone_pose_scale(bone, scale);
+				}
 			}
 		}
 	}

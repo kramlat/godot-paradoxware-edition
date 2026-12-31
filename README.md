@@ -282,8 +282,16 @@ Select a Skeleton3D and work in the 3D view.
 - **Right-click a bone** in the inspector's list to add a child bone, delete it,
   **Convert to Spring Bone**, or **Add IK to This Bone**, which adds a two-bone
   IK with a target and a pole you can drag and animate.
+  **Add IK to Hands and Feet** does that for all four limbs at once, finding the
+  bones by name (LeftHand, RightFoot and the like, as VRM models have them).
+  Elbows and knees get a pole each, and nothing moves until you drag a target.
+- **Click a keyframe** of a bone or an IK target in the animation editor to jump
+  to its time with that bone or target selected, ready to pose again. Hold
+  **Alt** as you click to edit the key's own time and easing instead.
 
-Spring bones are not only for hair: a few of them make a slime jiggle.
+Spring bones are not only for hair: a few of them make a slime jiggle. Raise a
+spring bone's **Stretch** to let it lengthen and shorten as it swings, so that
+soft things squash and stretch; at 0 it keeps its length.
 
 Adding, renaming and deleting bones needs a skeleton that belongs to the scene
 you are editing. An imported model's skeleton is rebuilt from the model file, so

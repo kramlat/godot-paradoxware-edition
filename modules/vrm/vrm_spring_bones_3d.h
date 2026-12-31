@@ -18,6 +18,7 @@ class VRMSpringJoint : public Resource {
 	real_t gravity_power = 0.0;
 	Vector3 gravity_direction = Vector3(0, -1, 0);
 	real_t drag = 0.5;
+	real_t stretch = 0.0;
 
 protected:
 	static void _bind_methods();
@@ -37,6 +38,10 @@ public:
 	Vector3 get_gravity_direction() const { return gravity_direction; }
 	void set_drag(real_t p_value) { drag = p_value; }
 	real_t get_drag() const { return drag; }
+	// ParadoxWare: how far the bone may lengthen or shorten as it swings, as a
+	// part of its length. 0 keeps the length, as VRM does.
+	void set_stretch(real_t p_value) { stretch = CLAMP(p_value, 0.0, 1.0); }
+	real_t get_stretch() const { return stretch; }
 };
 
 class VRMSpringCollider : public Resource {
