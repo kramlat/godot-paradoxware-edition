@@ -16,6 +16,10 @@ public:
 	virtual void host_save_state_changed() = 0;
 	virtual void host_context_menu(const Point2 &p_position) = 0;
 	virtual void host_diagnostics_changed() {}
+	// For scripts without a language server: Godot's own documentation box
+	// and parameter hint.
+	virtual void host_hover(int p_line, int p_column) {}
+	virtual String host_call_hint() { return String(); }
 	virtual ~ScintillaHost() {}
 };
 
@@ -100,6 +104,8 @@ class ScintillaTwin : public Object, public ScintillaViewListener {
 	void _receive_hover(const Variant &p_result);
 	void _show_tip(TipKind p_kind, const String &p_text, int p_position);
 	void _hide_tip();
+	void _show_call_hint();
+	bool _inside_brackets() const;
 	void _apply_diagnostics();
 
 protected:
@@ -180,6 +186,8 @@ public:
 	virtual void host_save_state_changed() override;
 	virtual void host_context_menu(const Point2 &p_position) override;
 	virtual void host_diagnostics_changed() override;
+	virtual void host_hover(int p_line, int p_column) override;
+	virtual String host_call_hint() override;
 
 	virtual void set_edited_resource(const Ref<Resource> &p_res) override;
 	virtual bool is_unsaved() override;

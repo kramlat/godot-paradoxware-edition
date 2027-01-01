@@ -4,6 +4,8 @@
 
 #include "core/object/callable_mp.h"
 #include "core/io/json.h"
+#include "core/object/editor_language.h"
+#include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "editor/editor_string_names.h"
 #include "editor/settings/editor_settings.h"
@@ -11,9 +13,21 @@
 #include "scene/gui/item_list.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/split_container.h"
+#include "scene/main/scene_tree.h"
 #include "scene/resources/text_file.h"
 
 #include "Scintilla.h"
+
+// The margin beside the line numbers where Godot puts its signal and override
+// icons, or -1 for files that have none.
+static int _connection_gutter(const CodeEdit *p_edit) {
+	for (int i = 0; i < p_edit->get_gutter_count(); i++) {
+		if (p_edit->get_gutter_name(i) == "connection_gutter") {
+			return i;
+		}
+	}
+	return -1;
+}
 
 static bool _is_word(char32_t p_char) {
 	return p_char == '_' || is_ascii_alphanumeric_char(p_char) || p_char > 127;
@@ -31,6 +45,9 @@ void ScintillaTwin::attach(ScintillaHost *p_host, CodeTextEditor *p_code_editor,
 	view->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	view->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	view->listener = this;
+	if (breakpoints) {
+		view->send(SCI_SETMOUSEDWELLTIME, 450); // a script: rest to read about a name
+	}
 	Node *parent = te->get_parent();
 	parent->add_child(view);
 	parent->move_child(view, te->get_index());
@@ -75,6 +92,7 @@ void ScintillaTwin::restyle() {
 	}
 	styled_size = te->get_theme_font_size(SceneStringName(font_size));
 	scintilla_apply_style(view, te, extension);
+	view->set_minimap_width(te->is_drawing_minimap() ? te->get_minimap_width() : 0);
 	number_digits = 0;
 	marker_hash = 0;
 	_update_number_margin();
@@ -280,6 +298,22 @@ void ScintillaTwin::refresh_markers() {
 			add(line, MARKER_ERROR);
 		}
 	}
+	const int gutter = _connection_gutter(te);
+	const bool show_icons = gutter >= 0 && te->is_gutter_drawn(gutter);
+	const int width = show_icons ? view->send(SCI_GETMARGINWIDTHN, MARGIN_SYMBOLS) : 0;
+	if (view->send(SCI_GETMARGINWIDTHN, MARGIN_CONNECTIONS) != width) {
+		view->send(SCI_SETMARGINWIDTHN, MARGIN_CONNECTIONS, width);
+	}
+	if (show_icons) {
+		const Ref<Texture2D> override_icon = te->get_theme_icon(SNAME("MethodOverride"), EditorStringName(EditorIcons));
+		const Ref<Texture2D> both_icon = te->get_theme_icon(SNAME("MethodOverrideAndSlot"), EditorStringName(EditorIcons));
+		for (int line = 0; line < te->get_line_count(); line++) {
+			const Ref<Texture2D> icon = te->get_line_gutter_icon(line, gutter);
+			if (icon.is_valid()) {
+				add(line, icon == override_icon ? MARKER_OVERRIDE : (icon == both_icon ? MARKER_OVERRIDE_SLOT : MARKER_SLOT));
+			}
+		}
+	}
 	const uint32_t hash = marks.is_empty() ? 1 : hash_murmur3_buffer(marks.ptr(), marks.size() * sizeof(int));
 	if (hash == marker_hash) {
 		return;
@@ -389,6 +423,9 @@ void ScintillaTwin::view_char_added(int p_char) {
 			return; // Godot has no C# suggestions of its own
 		}
 	}
+	if (!language.server && breakpoints && (p_char == '(' || p_char == ',' || (p_char == ')' && tip_kind == TIP_SIGNATURE))) {
+		_show_call_hint();
+	}
 	// Ask once Scintilla has finished with the key.
 	completion_wanted = bool(EDITOR_GET("text_editor/completion/code_complete_enabled"));
 }
@@ -465,6 +502,12 @@ void ScintillaTwin::view_margin_clicked(int p_margin, int p_line) {
 		sync();
 		te->set_line_as_breakpoint(p_line, !te->is_line_breakpointed(p_line));
 		refresh_markers();
+	} else if (p_margin == MARGIN_CONNECTIONS) {
+		sync();
+		const int gutter = _connection_gutter(te);
+		if (gutter >= 0) {
+			te->emit_signal(SNAME("gutter_clicked"), p_line, gutter);
+		}
 	}
 }
 
@@ -681,6 +724,50 @@ ScintillaScriptEditor::ScintillaScriptEditor() {
 
 void ScintillaScriptEditor::host_diagnostics_changed() {
 	code_editor->validate_script();
+}
+
+void ScintillaScriptEditor::host_hover(int p_line, int p_column) {
+	const Ref<Script> script = edited_res;
+	if (script.is_valid() && script->get_language()->get_editor_language()) {
+		_show_symbol_tooltip(code_editor->get_text_editor()->get_lookup_word(p_line, p_column), p_line, p_column, false);
+	}
+}
+
+// The node of the open scene that has the script, which hints about node paths
+// and exported properties are read from.
+static Node *_node_with_script(Node *p_root, Node *p_current, const Ref<Script> &p_script) {
+	if (p_current->get_owner() != p_root && p_current != p_root) {
+		return nullptr;
+	}
+	if (Ref<Script>(p_current->get_script()) == p_script) {
+		return p_current;
+	}
+	for (int i = 0; i < p_current->get_child_count(); i++) {
+		Node *found = _node_with_script(p_root, p_current->get_child(i), p_script);
+		if (found) {
+			return found;
+		}
+	}
+	return nullptr;
+}
+
+String ScintillaScriptEditor::host_call_hint() {
+	const Ref<Script> script = edited_res;
+	if (script.is_null() || !script->get_language()->get_editor_language()) {
+		return String();
+	}
+	Node *base = get_tree()->get_edited_scene_root();
+	if (base) {
+		base = _node_with_script(base, base, script);
+	}
+	List<EditorLanguage::CompletionOption> options;
+	bool force = false;
+	String hint;
+	const String code = code_editor->get_text_editor()->get_text_for_code_completion();
+	if (script->get_language()->get_editor_language()->complete_code(code, script->get_path(), base, &options, force, hint) != OK) {
+		return String();
+	}
+	return hint;
 }
 
 // Godot's own check runs first; a language server's findings go on top of it in

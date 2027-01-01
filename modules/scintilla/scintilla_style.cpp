@@ -3,6 +3,7 @@
 #include "core/object/class_db.h"
 #include "core/object/editor_language.h"
 #include "core/object/script_language.h"
+#include "editor/editor_string_names.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/code_edit.h"
@@ -403,12 +404,32 @@ void scintilla_apply_style(ScintillaView *p_view, CodeEdit *p_source, const Stri
 	p_view->send(SCI_SETCARETWIDTH, MAX(1, (int)Math::round(EDSCALE)));
 
 	// Margins.
-	p_view->send(SCI_SETMARGINS, 3);
+	p_view->send(SCI_SETMARGINS, 4);
 	p_view->send(SCI_SETMARGINTYPEN, MARGIN_NUMBERS, SC_MARGIN_NUMBER);
 	p_view->send(SCI_SETMARGINTYPEN, MARGIN_SYMBOLS, SC_MARGIN_SYMBOL);
 	p_view->send(SCI_SETMARGINMASKN, MARGIN_SYMBOLS, (1 << MARKER_BREAKPOINT) | (1 << MARKER_BOOKMARK) | (1 << MARKER_EXECUTING));
 	p_view->send(SCI_SETMARGINWIDTHN, MARGIN_SYMBOLS, size + 2);
 	p_view->send(SCI_SETMARGINSENSITIVEN, MARGIN_SYMBOLS, 1);
+	// Its width is set with the markers, as only scripts have these.
+	p_view->send(SCI_SETMARGINTYPEN, MARGIN_CONNECTIONS, SC_MARGIN_SYMBOL);
+	p_view->send(SCI_SETMARGINMASKN, MARGIN_CONNECTIONS, (1 << MARKER_SLOT) | (1 << MARKER_OVERRIDE) | (1 << MARKER_OVERRIDE_SLOT));
+	p_view->send(SCI_SETMARGINSENSITIVEN, MARGIN_CONNECTIONS, 1);
+	const char *connection_icons[] = { "Slot", "MethodOverride", "MethodOverrideAndSlot" };
+	for (int i = 0; i < 3; i++) {
+		const Ref<Texture2D> icon = p_source->get_theme_icon(StringName(connection_icons[i]), EditorStringName(EditorIcons));
+		Ref<Image> image = icon.is_valid() ? icon->get_image() : Ref<Image>();
+		if (image.is_null() || image->is_empty()) {
+			continue;
+		}
+		image = image->duplicate();
+		image->convert(Image::FORMAT_RGBA8);
+		image->resize(size, size, Image::INTERPOLATE_LANCZOS);
+		const Vector<uint8_t> pixels = image->get_data();
+		p_view->send(SCI_RGBAIMAGESETWIDTH, size);
+		p_view->send(SCI_RGBAIMAGESETHEIGHT, size);
+		p_view->send(SCI_RGBAIMAGESETSCALE, 100);
+		p_view->send(SCI_MARKERDEFINERGBAIMAGE, MARKER_SLOT + i, (intptr_t)pixels.ptr());
+	}
 	p_view->send(SCI_SETMARGINTYPEN, MARGIN_FOLD, SC_MARGIN_SYMBOL);
 	p_view->send(SCI_SETMARGINMASKN, MARGIN_FOLD, (intptr_t)SC_MASK_FOLDERS);
 	p_view->send(SCI_SETMARGINWIDTHN, MARGIN_FOLD, size + 2);

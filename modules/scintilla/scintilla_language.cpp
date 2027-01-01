@@ -105,6 +105,9 @@ Point2i ScintillaTwin::diagnostic_start(const LspClient::Diagnostic &p_diagnosti
 // ---- once a frame ----
 
 void ScintillaTwin::_language_process() {
+	if (tip_kind == TIP_SIGNATURE && view->send(SCI_LINEFROMPOSITION, view->send(SCI_GETCURRENTPOS)) != tip_line) {
+		_hide_tip();
+	}
 	if (!language.server) {
 		return;
 	}
@@ -128,9 +131,6 @@ void ScintillaTwin::_language_process() {
 	if (hover_request && language.server->take_response(hover_request, result)) {
 		hover_request = 0;
 		_receive_hover(result);
-	}
-	if (tip_kind == TIP_SIGNATURE && view->send(SCI_LINEFROMPOSITION, view->send(SCI_GETCURRENTPOS)) != tip_line) {
-		_hide_tip();
 	}
 }
 
@@ -406,7 +406,14 @@ void ScintillaTwin::view_before_input() {
 }
 
 void ScintillaTwin::view_dwell_start(int p_position) {
-	if (!language.server || tip_kind == TIP_SIGNATURE || p_position < 0) {
+	if (tip_kind == TIP_SIGNATURE || p_position < 0) {
+		return;
+	}
+	if (!language.server) {
+		sync();
+		int line, column;
+		_line_column(p_position, line, column);
+		host->host_hover(line, column);
 		return;
 	}
 	// What is wrong here matters more than what the name is.
@@ -499,13 +506,61 @@ void ScintillaTwin::_receive_signature(const Variant &p_result) {
 			const Array range = name;
 			written = label.substr(int(range[0]), int(range[1]) - int(range[0]));
 		}
-		text += "\n\u25b8 " + written;
+		text += "\n" + String::chr(0x25b8) + " " + written;
 		const String about = _plain(parameter.get("documentation", ""));
 		if (!about.is_empty()) {
 			text += ": " + about;
 		}
 	}
 	_show_tip(TIP_SIGNATURE, text, view->send(SCI_GETCURRENTPOS));
+}
+
+// Whether a bracket opened on this line is still open at the caret.
+bool ScintillaTwin::_inside_brackets() const {
+	const int caret = view->send(SCI_GETCURRENTPOS);
+	const String before = _range_of(view, view->send(SCI_POSITIONFROMLINE, view->send(SCI_LINEFROMPOSITION, caret)), caret);
+	int open = 0;
+	char32_t quote = 0;
+	for (int i = 0; i < before.length(); i++) {
+		const char32_t c = before[i];
+		if (quote) {
+			if (c == '\\') {
+				i++;
+			} else if (c == quote) {
+				quote = 0;
+			}
+		} else if (c == '"' || c == '\'') {
+			quote = c;
+		} else if (c == '(') {
+			open++;
+		} else if (c == ')') {
+			open--;
+		}
+	}
+	// A line that closes more than it opens ends a call from further up.
+	return open > 0;
+}
+
+// Godot's hint marks the argument being typed with U+FFFF on either side.
+void ScintillaTwin::_show_call_hint() {
+	_push_caret();
+	// After a closing bracket there may be no call left to be inside of.
+	const String hint = _inside_brackets() ? host->host_call_hint() : String();
+	if (hint.is_empty()) {
+		if (tip_kind == TIP_SIGNATURE) {
+			_hide_tip();
+		}
+		return;
+	}
+	const int from = hint.find_char(0xFFFF);
+	const int to = from < 0 ? -1 : hint.find_char(0xFFFF, from + 1);
+	String text = hint.replace(String::chr(0xFFFF), "");
+	if (to > from + 1) {
+		text += "\n" + String::chr(0x25b8) + " " + hint.substr(from + 1, to - from - 1);
+	}
+	const int caret = view->send(SCI_GETCURRENTPOS);
+	tip_line = view->send(SCI_LINEFROMPOSITION, caret);
+	_show_tip(TIP_SIGNATURE, text, caret);
 }
 
 // Breaks long lines at spaces and drops what would not fit on a screen.
@@ -521,7 +576,7 @@ static String _wrapped(const String &p_text) {
 			line = line.substr(at).strip_edges(true, false);
 		}
 		if (lines.size() >= 16) {
-			lines.push_back("\u2026");
+			lines.push_back(String::chr(0x2026));
 			break;
 		}
 		lines.push_back(line);

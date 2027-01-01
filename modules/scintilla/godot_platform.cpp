@@ -58,6 +58,7 @@ void ScintillaPainter::pop_clip() {
 }
 
 void ScintillaPainter::release() {
+	images.clear();
 	for (const RID &layer : layers) {
 		RenderingServer::get_singleton()->free_rid(layer);
 	}
@@ -367,7 +368,18 @@ public:
 		Prim p;
 		p.kind = Prim::TEXTURE;
 		p.rect = to_rect(rc);
-		p.texture = ImageTexture::create_from_image(Image::create_from_data(width, height, false, Image::FORMAT_RGBA8, data));
+		const uint32_t key = hash_murmur3_buffer(pixels, data.size(), width);
+		if (painter && painter->images.has(key)) {
+			p.texture = painter->images[key];
+		} else {
+			p.texture = ImageTexture::create_from_image(Image::create_from_data(width, height, false, Image::FORMAT_RGBA8, data));
+			if (painter) {
+				if (painter->images.size() >= 64) {
+					painter->images.clear(); // sizes from old zoom levels
+				}
+				painter->images.insert(key, p.texture);
+			}
+		}
 		emit(p);
 	}
 	void Ellipse(PRectangle rc, FillStroke fs) override {

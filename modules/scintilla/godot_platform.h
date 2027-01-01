@@ -3,6 +3,7 @@
 #pragma once
 
 #include "core/math/rect2.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/rid.h"
 #include "scene/resources/font.h"
@@ -15,6 +16,8 @@ struct ScintillaPainter {
 	LocalVector<RID> layers;
 	LocalVector<Rect2> clips;
 	LocalVector<Ref<Texture2D>> textures; // alive until the next repaint
+	// Margin and list icons, kept so that each is sent to the GPU only once.
+	HashMap<uint32_t, Ref<Texture2D>> images;
 	int used = 0;
 	bool new_layer = true;
 

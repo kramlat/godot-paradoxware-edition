@@ -2,6 +2,8 @@
 
 #include "scintilla_view.h"
 
+#include "scintilla_minimap.h"
+
 #include "Scintilla.h"
 
 #include "core/object/callable_mp.h"
@@ -284,6 +286,11 @@ ScintillaView::ScintillaView() {
 	vscroll->connect(SceneStringName(value_changed), callable_mp(this, &ScintillaView::_vscrolled));
 	hscroll->connect(SceneStringName(value_changed), callable_mp(this, &ScintillaView::_hscrolled));
 
+	minimap = memnew(ScintillaMinimap);
+	minimap->set_view(this);
+	minimap->hide();
+	add_child(minimap, false, INTERNAL_MODE_FRONT);
+
 	core = memnew(SciCore(this));
 	send(SCI_SETCODEPAGE, SC_CP_UTF8);
 	send(SCI_SETEOLMODE, SC_EOL_LF);
@@ -309,6 +316,24 @@ void ScintillaView::_layout() {
 	vscroll->set_size(Size2(w, s.y));
 	hscroll->set_position(Point2(0, s.y - h));
 	hscroll->set_size(Size2(s.x - (vscroll->is_visible() ? w : 0), h));
+
+	// The minimap stands in a margin kept clear of text, and gives way when
+	// the view is narrow.
+	const int width = minimap_width * 3 < s.x ? minimap_width : 0;
+	if (send(SCI_GETMARGINRIGHT) != width) {
+		send(SCI_SETMARGINRIGHT, 0, width);
+	}
+	minimap->set_visible(width > 0);
+	minimap->set_position(Point2(s.x - (vscroll->is_visible() ? w : 0) - width, 0));
+	minimap->set_size(Size2(width, s.y - (hscroll->is_visible() ? h : 0)));
+}
+
+void ScintillaView::set_minimap_width(int p_width) {
+	if (p_width != minimap_width) {
+		minimap_width = p_width;
+		_layout();
+		queue_redraw();
+	}
 }
 
 void ScintillaView::_vscrolled(double p_value) {
@@ -343,6 +368,7 @@ void ScintillaView::_notification(int p_what) {
 			painter.begin(get_canvas_item());
 			core->paint(painter, get_size());
 			_layout();
+			minimap->queue_redraw();
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
 			if (is_visible_in_tree()) {

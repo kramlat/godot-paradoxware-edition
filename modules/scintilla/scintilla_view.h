@@ -8,6 +8,7 @@
 #include "scene/gui/scroll_bar.h"
 
 class SciCore;
+class ScintillaMinimap;
 
 class ScintillaViewListener {
 public:
@@ -43,6 +44,8 @@ class ScintillaView : public Control {
 	VScrollBar *vscroll = nullptr;
 	HScrollBar *hscroll = nullptr;
 	bool updating_scroll = false;
+	ScintillaMinimap *minimap = nullptr;
+	int minimap_width = 0;
 	bool dragging = false;
 
 	void _layout();
@@ -56,6 +59,9 @@ protected:
 
 public:
 	ScintillaViewListener *listener = nullptr;
+
+	// In pixels; 0 for none.
+	void set_minimap_width(int p_width);
 
 	virtual void gui_input(const Ref<InputEvent> &p_event) override;
 	virtual bool can_drop_data(const Point2 &p_point, const Variant &p_data) const override;
