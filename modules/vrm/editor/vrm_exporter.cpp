@@ -1348,7 +1348,8 @@ void VRMExportPlugin::_export(const String &p_path) {
 
 void vrm_register_export_classes() {
 	GDREGISTER_CLASS(VRMExporter);
-	GDREGISTER_CLASS(VRMExportPlugin);
+	// VRMExportPlugin stays unregistered, like the editor's own plugins: the C#
+	// glue step would create one, and there is no editor window then.
 	// Not exposed, so the glTF writer uses this instance rather than a copy.
 	GDREGISTER_INTERNAL_CLASS(VRMExportExtension);
 }
