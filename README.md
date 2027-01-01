@@ -6,17 +6,23 @@
 - **Blood scripts.** Write node scripts in [Blood](https://blood-lang.org/).
 - **A Scintilla code editor**, with Lexilla syntax colouring, in place of Godot's text widget.
 - **C# completion and error marking** inside that editor, and error marking for Blood.
+  The editor has a minimap, signal and override icons in its margin, and hover
+  documentation and parameter hints for GDScript.
 - **Claude Code support.** An MCP server inside the editor, and a chat sidebar.
 - **Paint**, an image editor for textures and sprites, in its own tab.
 - **VRM models** (0.x and 1.0) import without an add-on, with the **MToon** toon
   shader, which you can also put on any mesh.
+- **VRM 1.0 export** and `.vrma` animations, with full look-at.
+- **Minecraft JSON models:** right-click a block or item model and make a mesh of
+  it, or load one from a script with `MinecraftModel.load_mesh()`.
 - **Bone editing in the 3D view:** click a bone and drag it, add, rename and
   delete bones, set up IK and spring bones, and shape what they collide with.
+- **Weight painting:** bind a mesh to a skeleton and brush on how strongly each bone holds it.
 - **GDScript++**, in `.gdp` files: GDScript with sized and unsigned numbers, `@private` and
   `@protected`, overloading, operator functions, structs and unions. Your `.gd` files need no
   changes. See [docs/gdscript.md](docs/gdscript.md).
 
-Most features live in four engine modules. Godot's own source gets five patches:
+Most features live in six engine modules. Godot's own source gets six patches:
 
 | Patch | What it does |
 |---|---|
@@ -25,6 +31,7 @@ Most features live in four engine modules. Godot's own source gets five patches:
 | [identity](patches/paradoxware-identity.patch) | Lets the desktop tell this editor's windows from official Godot's. |
 | [skeleton](patches/paradoxware-skeleton.patch) | Bone editing, IK, spring bones and their colliders in the 3D view. |
 | [mtoon menu](patches/paradoxware-mtoon-menu.patch) | Adds "MToon Material" to the material menu. |
+| [tooltips](patches/paradoxware-tooltips.patch) | Lets hover documentation show while a game controller is held or drifting. |
 
 Moving to a newer Godot release means changing the tag in
 `tools/prepare-engine.sh` and checking that the patches still apply.
@@ -319,6 +326,25 @@ Adding, renaming and deleting bones needs a skeleton that belongs to the scene
 you are editing. An imported model's skeleton is rebuilt from the model file, so
 right-click the model in the Scene dock and choose **Make Local** first. Renaming a bone
 updates skins, spring bones and constraints, but not animation tracks.
+
+## Weight painting
+
+Select a MeshInstance3D and press **Weight Paint** in the 3D view's toolbar.
+
+- **Bind with Automatic Weights** makes the mesh follow the skeleton: each vertex
+  goes to the bones nearest it, blended at the joints. The mesh node moves to the
+  skeleton's origin and nothing is seen to move. A bone with "root" in its name
+  and no parent is left out.
+- **The colours** show one bone's hold, from blue (none) to red (all). Pick the
+  bone in the list, or Alt+click the mesh.
+- **Drag to paint.** Ctrl takes weight away, Shift smooths, and [ and ] size the
+  brush. **Set to Weight** paints an exact value, and **Mirror left and right**
+  paints both sides at once.
+- **It follows the pose**, so you can bend a limb with the bone editor and fix
+  what folds badly while it is bent.
+
+Each stroke is one undo step. Blend shapes and materials are kept. The painted
+mesh is stored in the scene, so make an imported model local first.
 
 ## Claude
 
