@@ -37,6 +37,8 @@ struct VRMImport {
 	Vector3 scale = Vector3(1, 1, 1);
 	// Each bone's local rest rotation as the file had it.
 	Vector<Basis> file_rests;
+	// From the head bone to between the eyes.
+	Vector3 look_offset;
 
 	HashMap<String, Ref<Shader>> shaders;
 	// Meshes without a head, made for the first person view.
@@ -61,6 +63,7 @@ void vrm_convert_materials(VRMImport &p_import);
 
 // Expressions and look-at, as animations (vrm_expressions.cpp).
 void vrm_create_animations(VRMImport &p_import);
+void vrm_setup_look_at(VRMImport &p_import);
 
 // Head, first person view, spring bones and node constraints (vrm_rig.cpp).
 void vrm_setup_first_person(VRMImport &p_import);

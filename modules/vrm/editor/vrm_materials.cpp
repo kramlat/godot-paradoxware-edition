@@ -173,9 +173,9 @@ static Ref<Material> _convert_1(VRMImport &p_import, const Ref<Material> &p_sour
 	}
 	MToon::set(material, "_EmissionMultiplier", emission_strength);
 
+	// The file's factors are linear; the shader's colour parameters are sRGB.
 	const auto color = [&](const Dictionary &p_from, const char *p_key, const Array &p_default) {
-		Color c = _color(p_from.get(p_key, p_default));
-		return c;
+		return _color(p_from.get(p_key, p_default)).linear_to_srgb();
 	};
 	MToon::set(material, "_Color", color(pbr, "baseColorFactor", { 1, 1, 1, 1 }));
 	MToon::set(material, "_ShadeColor", color(mtoon, "shadeColorFactor", { 0, 0, 0 }));

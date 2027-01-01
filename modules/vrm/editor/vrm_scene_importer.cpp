@@ -194,7 +194,7 @@ Error VRMDocumentExtension::import_preflight(Ref<GLTFState> p_state, const Vecto
 			node.erase("extensions");
 		}
 		const String name = node.get("name", "");
-		if (name == "Root" || name == "AnimationPlayer" || name == "SpringBones") {
+		if (name == "Root" || name == "AnimationPlayer" || name == "SpringBones" || name == "VRMExpressions" || name == "VRMLookAt" || name == "NodeConstraints") {
 			node["name"] = name + "_";
 		}
 	}
@@ -319,6 +319,7 @@ Error VRMDocumentExtension::import_post(Ref<GLTFState> p_state, Node *p_node) {
 	vrm_convert_materials(import);
 	vrm_setup_first_person(import);
 	vrm_create_animations(import);
+	vrm_setup_look_at(import);
 	if (!import.is_vrm_0) {
 		vrm_setup_constraints(import);
 	}

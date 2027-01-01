@@ -1,5 +1,8 @@
 #include "vrm_import.h"
 
+#include "../vrm_expressions_node.h"
+#include "../vrm_look_at_3d.h"
+
 #include "modules/gltf/structures/gltf_mesh.h"
 #include "scene/animation/animation_player.h"
 
@@ -182,6 +185,7 @@ static void _expressions_0(VRMImport &p_import, const Ref<AnimationLibrary> &p_l
 		const char *renamed = _preset_0(preset);
 		if (renamed) {
 			animation->set_name(renamed);
+			animation->set_meta("vrm_is_binary", binary);
 			const bool look = preset.begins_with("look");
 			if (look) {
 				_add(p_library, String(renamed) + "Raw", animation);
@@ -313,7 +317,8 @@ static Ref<Animation> _expression_1(VRMImport &p_import, const String &p_name, c
 	for (int i = 0; i < colors.size(); i++) {
 		const Dictionary bind = colors[i];
 		const String type = bind.get("type", "");
-		Color target = _color_of(bind.get("targetValue", Array()));
+		// Linear in the file, sRGB in Godot's materials.
+		Color target = _color_of(bind.get("targetValue", Array())).linear_to_srgb();
 		if (type != "color" && type != "outlineColor") {
 			target.a = 1.0;
 		}
@@ -467,4 +472,39 @@ void vrm_create_animations(VRMImport &p_import) {
 	}
 	_add(library, "RESET", reset);
 	player->add_animation_library("", library);
+}
+
+// The nodes that drive the expressions and the eyes at run time.
+void vrm_setup_look_at(VRMImport &p_import) {
+	VRMExpressions *expressions = memnew(VRMExpressions);
+	expressions->set_name("VRMExpressions");
+	p_import.root->add_child(expressions, true);
+	expressions->set_owner(p_import.root);
+	expressions->set_unique_name_in_owner(true);
+
+	VRMLookAt3D *look_at = memnew(VRMLookAt3D);
+	look_at->set_name("VRMLookAt");
+	p_import.skeleton->add_child(look_at, true);
+	look_at->set_owner(p_import.root);
+	look_at->set_unique_name_in_owner(true);
+	look_at->set_offset_from_head(p_import.look_offset);
+
+	const Dictionary source = p_import.vrm.get(p_import.is_vrm_0 ? "firstPerson" : "lookAt", Dictionary());
+	const String type = source.get(p_import.is_vrm_0 ? "lookAtTypeName" : "type", "");
+	look_at->set_type(type.to_lower() == "bone" ? VRMLookAt3D::TYPE_BONE : VRMLookAt3D::TYPE_EXPRESSION);
+
+	// The same four maps under each version's names.
+	const char *keys[VRMLookAt3D::RANGE_MAX][2] = {
+		{ "lookAtHorizontalInner", "rangeMapHorizontalInner" },
+		{ "lookAtHorizontalOuter", "rangeMapHorizontalOuter" },
+		{ "lookAtVerticalDown", "rangeMapVerticalDown" },
+		{ "lookAtVerticalUp", "rangeMapVerticalUp" },
+	};
+	const bool bones = look_at->get_type() == VRMLookAt3D::TYPE_BONE;
+	for (int i = 0; i < VRMLookAt3D::RANGE_MAX; i++) {
+		const Dictionary range = source.get(keys[i][p_import.is_vrm_0 ? 0 : 1], Dictionary());
+		const double input = range.get(p_import.is_vrm_0 ? "xRange" : "inputMaxValue", 90.0);
+		const double output = range.get(p_import.is_vrm_0 ? "yRange" : "outputScale", bones ? 10.0 : 1.0);
+		look_at->set_range(VRMLookAt3D::Range(i), Vector2(input, output));
+	}
 }

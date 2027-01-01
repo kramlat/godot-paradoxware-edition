@@ -248,6 +248,7 @@ void vrm_setup_first_person(VRMImport &p_import) {
 			offset = p_import.skeleton->get_bone_rest(left).origin.lerp(p_import.skeleton->get_bone_rest(right).origin, 0.5);
 		}
 	}
+	p_import.look_offset = offset;
 
 	BoneAttachment3D *attachment = nullptr;
 	for (int i = 0; i < p_import.skeleton->get_child_count(); i++) {
@@ -504,6 +505,8 @@ static void _springs_1(const VRMImport &p_import, TypedArray<VRMSpring> &r_sprin
 			joint->set_gravity_power(values.get("gravityPower", 0.0));
 			joint->set_gravity_direction(_vector(values.get("gravityDir", Array({ 0.0, -1.0, 0.0 }))));
 			joint->set_drag(values.get("dragForce", 0.5));
+			// Not part of VRM: written by our exporter.
+			joint->set_stretch(Dictionary(values.get("extras", Dictionary())).get("paradoxware_stretch", 0.0));
 			joints.push_back(joint);
 		}
 		if (joints.size() < 2) {
