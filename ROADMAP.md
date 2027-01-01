@@ -5,8 +5,6 @@ date.
 
 ## Next
 
-- **UV editor**: unwrap and edit the texture coordinates of meshes, in the manner
-  of Blender's.
 - **Paint**: a built-in image editor for textures and sprites. The first version
   is in the editor now, and it grows as projects need it. It should feel familiar
   to anyone who knows Photoshop or GIMP: their tool names, shortcuts and habits.

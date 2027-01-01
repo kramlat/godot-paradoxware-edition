@@ -18,11 +18,12 @@
 - **Bone editing in the 3D view:** click a bone and drag it, add, rename and
   delete bones, set up IK and spring bones, and shape what they collide with.
 - **Weight painting:** bind a mesh to a skeleton and brush on how strongly each bone holds it.
+- **UV editor:** unwrap a mesh and arrange its texture coordinates, with a checker preview.
 - **GDScript++**, in `.gdp` files: GDScript with sized and unsigned numbers, `@private` and
   `@protected`, overloading, operator functions, structs and unions. Your `.gd` files need no
   changes. See [docs/gdscript.md](docs/gdscript.md).
 
-Most features live in six engine modules. Godot's own source gets six patches:
+Most features live in seven engine modules. Godot's own source gets six patches:
 
 | Patch | What it does |
 |---|---|
@@ -345,6 +346,26 @@ Select a MeshInstance3D and press **Weight Paint** in the 3D view's toolbar.
 
 Each stroke is one undo step. Blend shapes and materials are kept. The painted
 mesh is stored in the scene, so make an imported model local first.
+
+## UV editor
+
+Select a MeshInstance3D and press **UV Editor** in the 3D view's toolbar. The
+layout opens in a dock at the bottom, over the surface's texture.
+
+- **Unwrap:** *Smart Unwrap* cuts by angle and needs nothing from you.
+  *Unwrap Along Seams* lays each piece between your seams flat, keeping its
+  angles. There are also projections from the view, along an axis, and as a box,
+  cylinder or sphere. Each works on the selected faces, or all of them.
+- **Seams:** set **3D Click** to *Marks Seams* and click edges on the model.
+- **Arrange:** pick points, edges, faces or islands, and drag them. As in
+  Blender, G moves, R turns and S sizes, with X or Y to hold one axis. A selects
+  all, L everything linked and F frames the square. The middle button pans and
+  the wheel zooms.
+- **Checker on Model** shows where a texture would stretch, and **Save Layout**
+  writes the lines to a PNG to paint over, for instance in Paint.
+
+Each change is one undo step. The edited mesh is stored in the scene, so make an
+imported model local first.
 
 ## Claude
 
