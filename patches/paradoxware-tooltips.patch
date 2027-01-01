@@ -1,0 +1,15 @@
+diff --git a/editor/doc/editor_help.cpp b/editor/doc/editor_help.cpp
+index 6f7c69b..f296aeb 100644
+--- a/editor/doc/editor_help.cpp
++++ b/editor/doc/editor_help.cpp
+@@ -5107,7 +5107,9 @@ Control *EditorHelpBitTooltip::make_tooltip(
+ 	// Show the custom tooltip only if it is not already visible.
+ 	// The viewport will retrigger `make_custom_tooltip()` every few seconds
+ 	// because the return control is not visible even if the custom tooltip is displayed.
+-	if (_is_tooltip_visible || (!p_shortcut && Input::get_singleton()->is_anything_pressed())) {
++	// Only the mouse and keyboard count: a controller with a drifting stick or a
++	// pressed grip button would otherwise keep every tooltip from showing.
++	if (_is_tooltip_visible || (!p_shortcut && (Input::get_singleton()->is_any_key_pressed() || !Input::get_singleton()->get_mouse_button_mask().is_empty()))) {
+ 		return _make_invisible_control();
+ 	}
+ 
